@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, dialog, Menu, shell, Notification } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { join } from 'path'
+import { pathToFileURL } from 'url'
 import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync } from 'fs'
 import { z } from 'zod'
 import type {
@@ -23,6 +24,7 @@ import { ZkTecoBridgeManager } from './zkteco'
 const isDev = !!process.env['ELECTRON_RENDERER_URL']
 const RENDERER_URL = process.env['ELECTRON_RENDERER_URL'] || ''
 const APP_ID = 'com.sushirolls.pos'
+const PRINT_TIMEOUT_MS = 15_000
 
 if (isDev && process.env['SUSHI_CDP_PORT']) {
   app.commandLine.appendSwitch('remote-debugging-port', process.env['SUSHI_CDP_PORT'])
@@ -175,7 +177,10 @@ function createWindow(hashRoute = ''): BrowserWindow {
   })
 
   win.webContents.on('will-navigate', (event, url) => {
-    const allowed = isDev ? url.startsWith(RENDERER_URL) : url.startsWith('file://')
+    const rendererFileUrl = pathToFileURL(join(__dirname, '../renderer/index.html')).href
+    const allowed = isDev
+      ? url.startsWith(RENDERER_URL)
+      : url === rendererFileUrl || url.startsWith(`${rendererFileUrl}#`)
     if (!allowed) {
       event.preventDefault()
       if (url.startsWith('https://')) void shell.openExternal(url).catch((err) => console.error('[openExternal]', err))
@@ -322,6 +327,9 @@ ipcMain.handle('print:receipt', async (_e, raw): Promise<PrintResult> => {
       win.focus()
     }
     const result = await new Promise<PrintResult>((resolve) => {
+      // A hung spooler must not leave the renderer waiting forever (the POS
+      // checkout stays busy until this IPC settles).
+      const timer = setTimeout(() => resolve({ ok: false, error: 'PRINT_TIMEOUT' }), PRINT_TIMEOUT_MS)
       win.webContents.print(
         {
           silent,
@@ -330,7 +338,10 @@ ipcMain.handle('print:receipt', async (_e, raw): Promise<PrintResult> => {
           margins: { marginType: 'none' },
           pageSize
         },
-        (success, failureReason) => resolve({ ok: success, error: success ? undefined : failureReason })
+        (success, failureReason) => {
+          clearTimeout(timer)
+          resolve({ ok: success, error: success ? undefined : failureReason })
+        }
       )
     })
     return result

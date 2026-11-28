@@ -584,6 +584,30 @@ drop trigger if exists trg_orders_updated on orders;
 create trigger trg_orders_updated before update on orders
 for each row execute function set_updated_at();
 
+-- Role hierarchy helper. The hardened definition lives in
+-- 20261128000000_db_p0_p1_fixes.sql, but the baseline trigger below calls it,
+-- so a fresh install must have it available before any migration runs.
+create or replace function public._role_rank(p_role text)
+returns integer
+language sql immutable
+set search_path = ''
+as $$
+  select case p_role
+    when 'super_admin' then 100
+    when 'owner' then 100
+    when 'general_manager' then 70
+    when 'branch_manager' then 60
+    when 'inventory_manager' then 40
+    when 'accountant' then 40
+    when 'cashier' then 30
+    when 'waiter' then 20
+    when 'kitchen' then 20
+    else -1
+  end;
+$$;
+
+revoke all on function public._role_rank(text) from public, anon, authenticated;
+
 create or replace function public.guard_profile_update()
 returns trigger language plpgsql security definer
 set search_path = public

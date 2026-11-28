@@ -164,7 +164,7 @@ export default function PosPage(): JSX.Element {
       Number(variant?.price_delta ?? 0) +
       chosen.reduce((s, e) => s + Number(e.price), 0)
     const qty = Math.max(1, draft.qty)
-    const key = `${draft.product.id}|${variant?.id ?? ''}|${draft.extraIds.sort().join(',')}|${draft.notes.trim()}`
+    const key = `${draft.product.id}|${variant?.id ?? ''}|${[...draft.extraIds].sort().join(',')}|${draft.notes.trim()}`
     const item: CartItem = {
       key,
       product: draft.product,
@@ -224,6 +224,11 @@ export default function PosPage(): JSX.Element {
     }
     if (send && !canSubmitPayment(totals.total, paidInput.trim() ? paidInput : String(totals.total))) {
       toast.error(t('pos.invalidPaid'))
+      return
+    }
+    // A cash sale without an open shift has no till ledger to post to.
+    if (send && payMethod === 'cash' && !shiftId) {
+      toast.error(t('shift.needOpen'))
       return
     }
     setBusy(true)

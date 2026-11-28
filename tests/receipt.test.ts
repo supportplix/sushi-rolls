@@ -14,7 +14,6 @@ vi.mock('../src/renderer/src/lib/ipc', () => ({
 
 vi.mock('../src/renderer/src/lib/logo', () => ({
   logoDataUrl: vi.fn().mockResolvedValue('data:image/png;base64,UI_LOGO'),
-  printLogoDataUrl: vi.fn().mockResolvedValue('data:image/png;base64,PRINT_LOGO'),
   fontDataUrl: vi.fn().mockResolvedValue('')
 }))
 

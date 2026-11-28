@@ -48,7 +48,7 @@ function fakeDeleteDb(
   mappingError: { code: string } | null = null
 ) {
   const rpc = vi.fn(async () => ({ data: { id: 'command-1' }, error: null }))
-  const deleteEmployee = vi.fn(async () => ({ error: null }))
+  const deleteEmployee = vi.fn(async (patch?: unknown, id?: string) => ({ error: null }))
   const from = vi.fn((table: string) => {
     if (table === 'employee_devices') {
       return {
@@ -64,7 +64,13 @@ function fakeDeleteDb(
         })
       }
     }
-    if (table === 'employees') return { delete: () => ({ eq: deleteEmployee }) }
+    if (table === 'employees') {
+      return {
+        update: (patch: unknown) => ({
+          eq: (_column: string, id: string) => deleteEmployee(patch, id)
+        })
+      }
+    }
     throw new Error(`Unexpected table ${table}`)
   })
   return { rpc, from, deleteEmployee }
@@ -135,11 +141,11 @@ describe('ZKTeco renderer client', () => {
     expect(firstCall[1].p_device).toEqual({ id: 'device-1' })
   })
 
-  it('deletes the device user before deleting an enrolled employee', async () => {
+  it('deletes the device user before soft-deleting an enrolled employee', async () => {
     const db = fakeDeleteDb(true, { status: 'completed', last_error: null })
     await deleteEmployeeWithDevice(db as never, 'employee-1')
     expect(db.rpc).toHaveBeenCalledWith('zkteco_enroll_employee', expect.objectContaining({ p_type: 'delete_user' }))
-    expect(db.deleteEmployee).toHaveBeenCalledWith('id', 'employee-1')
+    expect(db.deleteEmployee).toHaveBeenCalledWith({ is_active: false }, 'employee-1')
   })
 
   it('keeps the employee when device-user deletion fails', async () => {
@@ -148,18 +154,18 @@ describe('ZKTeco renderer client', () => {
     expect(db.deleteEmployee).not.toHaveBeenCalled()
   })
 
-  it('deletes employees that have no device mapping without queuing a command', async () => {
+  it('soft-deletes employees that have no device mapping without queuing a command', async () => {
     const db = fakeDeleteDb(false, null)
     await deleteEmployeeWithDevice(db as never, 'employee-1')
     expect(db.rpc).not.toHaveBeenCalled()
-    expect(db.deleteEmployee).toHaveBeenCalledWith('id', 'employee-1')
+    expect(db.deleteEmployee).toHaveBeenCalledWith({ is_active: false }, 'employee-1')
   })
 
-  it('still deletes unenrolled employees when the ZKTeco schema is not deployed', async () => {
+  it('still soft-deletes unenrolled employees when the ZKTeco schema is not deployed', async () => {
     const db = fakeDeleteDb(false, null, { code: 'PGRST205' })
     await deleteEmployeeWithDevice(db as never, 'employee-1')
     expect(db.rpc).not.toHaveBeenCalled()
-    expect(db.deleteEmployee).toHaveBeenCalledWith('id', 'employee-1')
+    expect(db.deleteEmployee).toHaveBeenCalledWith({ is_active: false }, 'employee-1')
   })
 
   it('reports a clear error when the ZKTeco command RPC is missing', async () => {

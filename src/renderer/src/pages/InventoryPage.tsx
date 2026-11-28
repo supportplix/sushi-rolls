@@ -78,6 +78,7 @@ export default function InventoryPage(): JSX.Element {
   const [form, setForm] = useState<IngredientForm>(emptyForm)
   const [saving, setSaving] = useState(false)
   const [adjustTarget, setAdjustTarget] = useState<Ingredient | null>(null)
+  const [adjusting, setAdjusting] = useState(false)
   const [adjType, setAdjType] = useState('in')
   const [adjQty, setAdjQty] = useState('')
   const [adjNote, setAdjNote] = useState('')
@@ -178,9 +179,10 @@ export default function InventoryPage(): JSX.Element {
   }
 
   const applyAdjust = async (): Promise<void> => {
-    if (!adjustTarget) return
+    if (!adjustTarget || adjusting) return
     const qty = parseNum(adjQty)
     if (qty === 0) return
+    setAdjusting(true)
     const signed = adjType === 'adjustment' ? qty : adjType === 'in' ? Math.abs(qty) : -Math.abs(qty)
     try {
       const { error } = await db.rpc('adjust_stock', {
@@ -200,6 +202,8 @@ export default function InventoryPage(): JSX.Element {
       void movements.reload()
     } catch (err) {
       toast.error(humanError(err))
+    } finally {
+      setAdjusting(false)
     }
   }
 
@@ -475,7 +479,7 @@ export default function InventoryPage(): JSX.Element {
         footer={
           <>
             <Button variant="ghost" onClick={() => setAdjustTarget(null)}>{t('common.cancel')}</Button>
-            <Button onClick={() => void applyAdjust()} disabled={!parseNum(adjQty)}>
+            <Button onClick={() => void applyAdjust()} disabled={adjusting || !parseNum(adjQty)}>
               {t('common.confirm')}
             </Button>
           </>

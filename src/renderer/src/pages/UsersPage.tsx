@@ -48,6 +48,7 @@ export default function UsersPage(): JSX.Element {
   const [permUser, setPermUser] = useState<Profile | null>(null)
   const [permState, setPermState] = useState<Record<string, Tri>>({})
   const [permSaving, setPermSaving] = useState(false)
+  const [permLoadFailed, setPermLoadFailed] = useState(false)
   const [resetUser, setResetUser] = useState<Profile | null>(null)
   const [newPassword, setNewPassword] = useState('')
   const [activityUser, setActivityUser] = useState<Profile | null>(null)
@@ -139,25 +140,33 @@ export default function UsersPage(): JSX.Element {
 
   const openPermissions = async (user: Profile): Promise<void> => {
     setPermUser(user)
+    setPermLoadFailed(false)
     setLoadingPerms(true)
     const next: Record<string, Tri> = {}
     for (const p of PERMISSIONS) next[p.key] = 'default'
     try {
-      const { data } = await db
+      const { data, error } = await db
         .from('user_permissions')
         .select('permission, allowed')
         .eq('user_id', user.id)
+      // A failed read must never be presented as "all defaults": saving that
+      // state would revoke every stored override. Fail closed instead.
+      if (error) throw error
       for (const row of data ?? []) {
         next[row.permission] = row.allowed ? 'allow' : 'deny'
       }
-    } finally {
       setPermState(next)
+    } catch (err) {
+      setPermState({})
+      setPermLoadFailed(true)
+      toast.error(humanError(err))
+    } finally {
       setLoadingPerms(false)
     }
   }
 
   const savePermissions = async (): Promise<void> => {
-    if (!permUser) return
+    if (!permUser || permLoadFailed) return
     setPermSaving(true)
     try {
       const rows = Object.entries(permState)
@@ -400,12 +409,17 @@ export default function UsersPage(): JSX.Element {
         footer={
           <>
             <Button variant="ghost" onClick={() => setPermUser(null)}>{t('common.cancel')}</Button>
-            <Button onClick={() => void savePermissions()} disabled={permSaving || loadingPerms}>
+            <Button onClick={() => void savePermissions()} disabled={permSaving || loadingPerms || permLoadFailed}>
               {permSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : t('common.save')}
             </Button>
           </>
         }
       >
+        {permLoadFailed && (
+          <p className="mb-3 rounded-lg border border-brand-red/30 bg-brand-red/10 px-3 py-2 text-[11px] font-semibold text-brand-redSoft">
+            {t('common.error')}
+          </p>
+        )}
         {loadingPerms ? (
           <PageLoader />
         ) : (

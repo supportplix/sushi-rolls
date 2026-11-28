@@ -37,3 +37,4 @@
 \i supabase/migrations/20261128000000_db_p0_p1_fixes.sql
 \i supabase/migrations/20261128000100_admin_restore_backup.sql
 \i supabase/migrations/20261128000200_close_shift_and_order_guards.sql
+\i supabase/migrations/20261128120000_cancel_refund_and_attendance_guard.sql

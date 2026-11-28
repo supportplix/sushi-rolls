@@ -57,7 +57,8 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   const bootGen = useRef(0)
 
   const loadProfile = useCallback(async (c: SupabaseClient, uid: string): Promise<boolean> => {
-    const { data: prof } = await c.from('profiles').select('*').eq('id', uid).maybeSingle()
+    const { data: prof, error: profError } = await c.from('profiles').select('*').eq('id', uid).maybeSingle()
+    if (profError) throw profError
     if (!prof) return false
     if (!(prof as Profile).is_active) {
       await c.auth.signOut()
@@ -65,10 +66,11 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       setPerms(new Set())
       return false
     }
-    const { data: overrides } = await c
+    const { data: overrides, error: permError } = await c
       .from('user_permissions')
       .select('permission, allowed')
       .eq('user_id', uid)
+    if (permError) throw permError
     setProfile(prof as Profile)
     setPerms(
       effectivePermissions(
@@ -164,19 +166,36 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     async (username: string, password: string): Promise<{ ok: boolean; error?: string }> => {
       const c = clientRef.current
       if (!c) return { ok: false, error: t('common.notConnected') }
-      const { data, error } = await c.auth.signInWithPassword({
-        email: usernameToEmail(username),
-        password
-      })
-      if (error || !data.user) return { ok: false, error: t('login.bad') }
-      const ok = await loadProfile(c, data.user.id)
-      if (!ok) {
-        await c.auth.signOut()
-        return { ok: false, error: t('login.noProfile') }
+      const name = username.trim().toLowerCase()
+      const logLogin = (success: boolean): void => {
+        // Auditing must never break or hang the login itself.
+        void c.rpc('log_login', { p_username: name, p_success: success })
+          .then(() => undefined, () => undefined)
       }
-      setPhase('app')
-      void c.rpc('log_login', { p_username: username.trim().toLowerCase(), p_success: true })
-      return { ok: true }
+      try {
+        const { data, error } = await c.auth.signInWithPassword({
+          email: usernameToEmail(username),
+          password
+        })
+        if (error || !data.user) {
+          logLogin(false)
+          return { ok: false, error: t('login.bad') }
+        }
+        const ok = await loadProfile(c, data.user.id)
+        if (!ok) {
+          await c.auth.signOut().catch(() => undefined)
+          logLogin(false)
+          return { ok: false, error: t('login.noProfile') }
+        }
+        setPhase('app')
+        logLogin(true)
+        return { ok: true }
+      } catch {
+        // Network failure during sign-in or profile load is NOT a bad password.
+        // Log the attempt and surface a distinguishable connection error.
+        logLogin(false)
+        return { ok: false, error: t('common.notConnected') }
+      }
     },
     [loadProfile]
   )
@@ -203,19 +222,27 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   const completeSetup = useCallback(async (): Promise<boolean> => {
     const c = clientRef.current
     if (!c) return false
-    const { data: sess } = await c.auth.getSession()
-    if (!sess.session) return false
-    const ok = await loadProfile(c, sess.session.user.id)
-    if (ok) setPhase('app')
-    return ok
+    try {
+      const { data: sess } = await c.auth.getSession()
+      if (!sess.session) return false
+      const ok = await loadProfile(c, sess.session.user.id)
+      if (ok) setPhase('app')
+      return ok
+    } catch {
+      return false
+    }
   }, [loadProfile])
 
   const refreshProfile = useCallback(async (): Promise<boolean> => {
     const c = clientRef.current
     if (!c) return false
-    const { data: sess } = await c.auth.getSession()
-    if (!sess.session) return false
-    return loadProfile(c, sess.session.user.id)
+    try {
+      const { data: sess } = await c.auth.getSession()
+      if (!sess.session) return false
+      return await loadProfile(c, sess.session.user.id)
+    } catch {
+      return false
+    }
   }, [loadProfile])
 
   const refreshSettings = useCallback(async (): Promise<void> => {

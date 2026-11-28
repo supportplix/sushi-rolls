@@ -9,15 +9,37 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
-const cors = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': '*',
-  'Access-Control-Expose-Headers': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS'
+const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
+
+function corsHeaders(req: Request): Record<string, string> {
+  // The desktop renderer runs from file:// (Origin: null); everything else
+  // must share the project's Supabase host. No wildcard CORS.
+  let allowed = 'null'
+  const origin = req.headers.get('Origin')
+  if (origin && origin !== 'null') {
+    try {
+      if (new URL(origin).host === new URL(supabaseUrl).host) allowed = origin
+    } catch {
+      // keep the file:// default
+    }
+  }
+  return {
+    'Access-Control-Allow-Origin': allowed,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Expose-Headers': 'x-request-id',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    Vary: 'Origin'
+  }
 }
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
+const json = (req: Request, body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders(req), 'Content-Type': 'application/json' } })
+
+// Never leak raw PostgREST/Auth messages to the renderer; log server-side.
+const fail = (req: Request, code: string, err?: unknown): Response => {
+  if (err !== undefined) console.error('[admin-users]', code, err)
+  return json(req, { error: code }, 400)
+}
 
 const EMAIL_DOMAIN = 'sushirolls.local'
 
@@ -42,7 +64,7 @@ const canAssignRole = (callerRole: string, targetRole: string): boolean => {
 }
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(req) })
 
   try {
     const url = Deno.env.get('SUPABASE_URL')!
@@ -52,7 +74,7 @@ Deno.serve(async (req) => {
     const authHeader = req.headers.get('Authorization') ?? ''
     const caller = createClient(url, anon, { global: { headers: { Authorization: authHeader } } })
     const { data: userData, error: userErr } = await caller.auth.getUser()
-    if (userErr || !userData.user) return json({ error: 'UNAUTHORIZED' }, 401)
+    if (userErr || !userData.user) return json(req, { error: 'UNAUTHORIZED' }, 401)
 
     const admin = createClient(url, service)
     const { data: profile } = await admin
@@ -60,7 +82,7 @@ Deno.serve(async (req) => {
       .select('role, is_active')
       .eq('id', userData.user.id)
       .maybeSingle()
-    if (!profile || !profile.is_active) return json({ error: 'UNAUTHORIZED' }, 401)
+    if (!profile || !profile.is_active) return json(req, { error: 'UNAUTHORIZED' }, 401)
 
     let allowed = profile.role === 'super_admin' || profile.role === 'owner'
     if (!allowed) {
@@ -72,7 +94,7 @@ Deno.serve(async (req) => {
         .maybeSingle()
       allowed = override?.allowed === true
     }
-    if (!allowed) return json({ error: 'PERMISSION_DENIED' }, 403)
+    if (!allowed) return json(req, { error: 'PERMISSION_DENIED' }, 403)
 
     const body = await req.json()
     const action = String(body.action ?? '')
@@ -82,9 +104,9 @@ Deno.serve(async (req) => {
       const fullName = String(body.full_name ?? '').trim()
       const password = String(body.password ?? '')
       const role = String(body.role ?? 'cashier')
-      if (!/^[a-z0-9._-]{3,32}$/.test(username)) return json({ error: 'INVALID_USERNAME' }, 400)
-      if (password.length < 6) return json({ error: 'WEAK_PASSWORD' }, 400)
-      if (!canAssignRole(profile.role, role)) return json({ error: 'ROLE_NOT_ASSIGNABLE' }, 403)
+      if (!/^[a-z0-9._-]{3,32}$/.test(username)) return json(req, { error: 'INVALID_USERNAME' }, 400)
+      if (password.length < 6) return json(req, { error: 'WEAK_PASSWORD' }, 400)
+      if (!canAssignRole(profile.role, role)) return json(req, { error: 'ROLE_NOT_ASSIGNABLE' }, 403)
 
       const { data: created, error } = await admin.auth.admin.createUser({
         email: `${username}@${EMAIL_DOMAIN}`,
@@ -92,7 +114,7 @@ Deno.serve(async (req) => {
         email_confirm: true,
         user_metadata: { username, full_name: fullName }
       })
-      if (error) return json({ error: error.message }, 400)
+      if (error) return fail(req, 'CREATE_USER_FAILED', error)
 
       const { error: profErr } = await admin.from('profiles').insert({
         id: created.user.id,
@@ -102,13 +124,13 @@ Deno.serve(async (req) => {
       })
       if (profErr) {
         await admin.auth.admin.deleteUser(created.user.id)
-        return json({ error: profErr.message }, 400)
+        return fail(req, 'PROFILE_CREATE_FAILED', profErr)
       }
-      return json({ ok: true, id: created.user.id })
+      return json(req, { ok: true, id: created.user.id })
     }
 
     const targetId = String(body.id ?? '')
-    if (!targetId) return json({ error: 'MISSING_ID' }, 400)
+    if (!targetId) return json(req, { error: 'MISSING_ID' }, 400)
 
     // A users.manage override must not be a licence to take over a more
     // privileged account (password reset, deactivation or profile edits).
@@ -117,14 +139,14 @@ Deno.serve(async (req) => {
       .select('role')
       .eq('id', targetId)
       .maybeSingle()
-    if (!target) return json({ error: 'USER_NOT_FOUND' }, 404)
-    if (!canAssignRole(profile.role, target.role)) return json({ error: 'TARGET_NOT_MANAGEABLE' }, 403)
+    if (!target) return json(req, { error: 'USER_NOT_FOUND' }, 404)
+    if (!canAssignRole(profile.role, target.role)) return json(req, { error: 'TARGET_NOT_MANAGEABLE' }, 403)
     if (body.is_active !== undefined && typeof body.is_active !== 'boolean') {
-      return json({ error: 'INVALID_IS_ACTIVE' }, 400)
+      return json(req, { error: 'INVALID_IS_ACTIVE' }, 400)
     }
     const isActive = body.is_active as boolean | undefined
     if (targetId === userData.user.id && isActive === false) {
-      return json({ error: 'CANNOT_DEACTIVATE_SELF' }, 400)
+      return json(req, { error: 'CANNOT_DEACTIVATE_SELF' }, 400)
     }
 
     if (action === 'update') {
@@ -132,51 +154,54 @@ Deno.serve(async (req) => {
       if (body.full_name !== undefined) patch.full_name = String(body.full_name)
       if (body.role !== undefined) {
         const role = String(body.role)
-        if (!canAssignRole(profile.role, role)) return json({ error: 'ROLE_NOT_ASSIGNABLE' }, 403)
+        if (!canAssignRole(profile.role, role)) return json(req, { error: 'ROLE_NOT_ASSIGNABLE' }, 403)
         patch.role = role
       }
       if (isActive !== undefined) patch.is_active = isActive
       if (Object.keys(patch).length > 0) {
         const { error } = await admin.from('profiles').update(patch).eq('id', targetId)
-        if (error) return json({ error: error.message }, 400)
+        if (error) return fail(req, 'PROFILE_UPDATE_FAILED', error)
       }
-      if (body.password) {
-        const { error } = await admin.auth.admin.updateUserById(targetId, {
-          password: String(body.password)
-        })
-        if (error) return json({ error: error.message }, 400)
+      if (body.password !== undefined && body.password !== '') {
+        const password = String(body.password)
+        if (password.length < 6) return json(req, { error: 'WEAK_PASSWORD' }, 400)
+        const { error } = await admin.auth.admin.updateUserById(targetId, { password })
+        if (error) return fail(req, 'PASSWORD_UPDATE_FAILED', error)
       }
       if (isActive !== undefined) {
-        await admin.auth.admin.updateUserById(targetId, {
+        const { error: banError } = await admin.auth.admin.updateUserById(targetId, {
           ban_duration: isActive ? 'none' : '876000h'
         })
+        if (banError) return fail(req, 'ACCOUNT_STATUS_FAILED', banError)
         if (isActive === false) {
-          await admin.from('user_permissions').delete().eq('user_id', targetId)
+          const { error: permError } = await admin.from('user_permissions').delete().eq('user_id', targetId)
+          if (permError) return fail(req, 'PERMISSION_CLEAR_FAILED', permError)
         }
       }
-      return json({ ok: true })
+      return json(req, { ok: true })
     }
 
     if (action === 'reset_password') {
       const password = String(body.password ?? '')
-      if (password.length < 6) return json({ error: 'WEAK_PASSWORD' }, 400)
+      if (password.length < 6) return json(req, { error: 'WEAK_PASSWORD' }, 400)
       const { error } = await admin.auth.admin.updateUserById(targetId, { password })
-      if (error) return json({ error: error.message }, 400)
-      return json({ ok: true })
+      if (error) return fail(req, 'PASSWORD_RESET_FAILED', error)
+      return json(req, { ok: true })
     }
 
     if (action === 'delete') {
       if (profile.role !== 'super_admin' && profile.role !== 'owner') {
-        return json({ error: 'PERMISSION_DENIED' }, 403)
+        return json(req, { error: 'PERMISSION_DENIED' }, 403)
       }
-      if (targetId === userData.user.id) return json({ error: 'CANNOT_DELETE_SELF' }, 400)
+      if (targetId === userData.user.id) return json(req, { error: 'CANNOT_DELETE_SELF' }, 400)
       const { error } = await admin.auth.admin.deleteUser(targetId)
-      if (error) return json({ error: error.message }, 400)
-      return json({ ok: true })
+      if (error) return fail(req, 'USER_DELETE_FAILED', error)
+      return json(req, { ok: true })
     }
 
-    return json({ error: 'UNKNOWN_ACTION' }, 400)
+    return json(req, { error: 'UNKNOWN_ACTION' }, 400)
   } catch (err) {
-    return json({ error: String(err) }, 500)
+    console.error('[admin-users] INTERNAL_ERROR', err)
+    return json(req, { error: 'INTERNAL_ERROR' }, 500)
   }
 })

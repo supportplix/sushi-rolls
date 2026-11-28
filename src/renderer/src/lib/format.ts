@@ -63,10 +63,6 @@ export function parseNum(value: string): number {
   return Number.isFinite(n) ? n : 0
 }
 
-export function pct(n: number): string {
-  return `${num(n, 1)}%`
-}
-
 const locale = (lang: Lang): string => (lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB')
 
 export function fmtDate(d: string | Date, lang: Lang = 'ar'): string {
@@ -147,11 +143,6 @@ export function toISODate(d: Date): string {
 export function fromISODate(s: string): Date {
   const [y, m, d] = s.split('-').map(Number)
   return new Date(y, (m ?? 1) - 1, d ?? 1)
-}
-
-export function fmtHour(d: string | Date, lang: Lang = 'ar'): string {
-  const date = typeof d === 'string' ? new Date(d) : d
-  return new Intl.DateTimeFormat(locale(lang), { hour: '2-digit', hour12: true }).format(date)
 }
 
 export function elapsedSince(iso: string, now: number = Date.now()): { minutes: number; text: string } {

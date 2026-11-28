@@ -245,7 +245,9 @@ export async function deleteEmployeeWithDevice(db: SupabaseClient, employeeId: s
     if (!completed) throw new Error('DEVICE_DELETE_TIMEOUT')
   }
 
-  const { error } = await db.from('employees').delete().eq('id', employeeId)
+  // Soft-delete: the device user is removed, but attendance/payroll history is
+  // kept (the attendance FK is ON DELETE RESTRICT since 20261128120000).
+  const { error } = await db.from('employees').update({ is_active: false }).eq('id', employeeId)
   if (error) throw error
 }
 

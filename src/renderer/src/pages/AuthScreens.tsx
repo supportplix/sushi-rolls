@@ -219,14 +219,18 @@ export function Login(): JSX.Element {
     if (busy) return
     setError('')
     setBusy(true)
-    const res = await signIn(username, password)
-    setBusy(false)
-    if (!res.ok) {
-      setError(res.error ?? t('login.bad'))
-      return
+    try {
+      const res = await signIn(username, password)
+      if (!res.ok) {
+        setError(res.error ?? t('login.bad'))
+        return
+      }
+      if (remember) localStorage.setItem('sushi.user', username.trim().toLowerCase())
+      else localStorage.removeItem('sushi.user')
+    } finally {
+      // A rejected profile/network request must never leave the button spinning.
+      setBusy(false)
     }
-    if (remember) localStorage.setItem('sushi.user', username.trim().toLowerCase())
-    else localStorage.removeItem('sushi.user')
   }
 
   return (

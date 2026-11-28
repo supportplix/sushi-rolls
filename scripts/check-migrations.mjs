@@ -67,7 +67,6 @@ if (migrations.length === 0) {
 // disk but absent from apply-migrations.sql is a migration nobody applies.
 const listed = [...runner.matchAll(/^\\i\s+(supabase\/migrations\/[^\s]+\.sql)\s*$/gm)]
   .map((match) => match[1].split('/').pop())
-  .sort()
 if (listed.length === 0) {
   errors.push('supabase/apply-migrations.sql lists no migrations (\\i supabase/migrations/*.sql)')
 } else {
@@ -75,6 +74,14 @@ if (listed.length === 0) {
   const extra = listed.filter((name) => !migrations.includes(name))
   if (missing.length) errors.push(`migrations missing from apply-migrations.sql: ${missing.join(', ')}`)
   if (extra.length) errors.push(`apply-migrations.sql references missing files: ${extra.join(', ')}`)
+  // Order matters: an out-of-order runner can overwrite hardened functions
+  // with older definitions even though every file is present.
+  for (let i = 0; i < Math.min(migrations.length, listed.length); i += 1) {
+    if (migrations[i] !== listed[i]) {
+      errors.push(`migration order mismatch at position ${i + 1}: expected ${migrations[i]}, runner has ${listed[i]}`)
+      break
+    }
+  }
   console.log(`Migration runner lists ${listed.length} file(s).`)
 }
 

@@ -19,9 +19,9 @@
 
 1. أنشئ مشروعاً جديداً على [supabase.com](https://supabase.com).
 2. **لمشروع جديد** — إحدى طريقتين:
-   - **من Supabase Dashboard (بدون تثبيت):** افتح **SQL Editor** وشغّل كل ملف على حدة بالترتيب: `supabase/schema.sql` ثم كل ملفات `supabase/migrations/*.sql` من الأقدم للأحدث (9 ملفات). لا تستخدم `apply-migrations.sql` هنا لأنه يستخدم `\i` الذي لا يدعمه SQL Editor.
+   - **من Supabase Dashboard (بدون تثبيت):** افتح **SQL Editor** وشغّل كل ملف على حدة بالترتيب: `supabase/schema.sql` ثم كل ملفات `supabase/migrations/*.sql` من الأقدم للأحدث (10 ملفات). لا تستخدم `apply-migrations.sql` هنا لأنه يستخدم `\i` الذي لا يدعمه SQL Editor.
    - **من PowerShell في مجلد المشروع** (بعد تثبيت PostgreSQL client): `psql "postgresql://postgres:[PASSWORD]@db:[PROJECT-REF].supabase.co:5432/postgres" -v ON_ERROR_STOP=1 -f supabase/apply-migrations.sql` — بدّل الرابط Connection string من **Project Settings → Database → Connection string → Direct connection**. لاحظ أن صيغة `$SUPABASE_DB_URL` المذكورة أعلاه هي لـ bash؛ في PowerShell استخدم `$env:SUPABASE_DB_URL` أو ضع الرابط مباشرة كما في المثال.
-   - **لقاعدة بيانات موجودة بالفعل:** شغّل الـ 9 ملفات في `supabase/migrations/` بالترتيب فقط (آخرها `20261128000200_close_shift_and_order_guards.sql` — مطلوب لتصحيح حساب الرصيد المتوقع للورديات وفحص الأوردرات/الصلاحيات) — **لا تُعد تشغيل `schema.sql`** (يوجد حاجز يمنع ذلك حمايةً لإصلاحات الأمان). لا يكفي `schema.sql` وحده، ولا يكفي `supabase db push` وحده لأنه لا يُنشئ الأساس. للتحقق من قائمة التحديثات شغّل `node scripts/check-migrations.mjs`.
+   - **لقاعدة بيانات موجودة بالفعل:** شغّل الـ 10 ملفات في `supabase/migrations/` بالترتيب فقط (آخرها `20261128120000_cancel_refund_and_attendance_guard.sql` — مطلوب لتصحيح سجل النقد عند إلغاء أوردر مدفوع وحماية سجل الحضور من الحذف، إضافة إلى `20261128000200_close_shift_and_order_guards.sql` لتصحيح حساب الرصيد المتوقع للورديات وفحص الأوردرات/الصلاحيات) — **لا تُعد تشغيل `schema.sql`** (يوجد حاجز يمنع ذلك حمايةً لإصلاحات الأمان). لا يكفي `schema.sql` وحده، ولا يكفي `supabase db push` وحده لأنه لا يُنشئ الأساس. للتحقق من قائمة التحديثات شغّل `node scripts/check-migrations.mjs`.
 3. من **Authentication → Providers → Email**: اقفل خيار **Confirm email** (الحسابات داخلية باسم مستخدم وليس بريداً).
 4. **بعد إتمام شاشة «إعداد أول مدير»** اقفل **Allow new users to sign up** من نفس الصفحة؛ إضافة الموظفين بعدها تتم من شاشة «المستخدمين» عبر Edge Function فقط.
 5. من **Settings → API** خذ `Project URL` و`anon public key` — هما الوحيدان اللازمان للتطبيق. **لا تضع service_role داخل التطبيق إطلاقاً.**
@@ -40,9 +40,9 @@ npx supabase functions deploy admin-users
 
 ### 3) تشغيل التطبيق
 
-- **نسخة جاهزة:** نزّل `SUSHI-ROLLS-Setup-1.0.31.exe` من أحدث إصدار منشور على GitHub Releases (مجلد `dist/` محلي ومستبعد من Git).
+- **نسخة جاهزة:** نزّل `SUSHI-ROLLS-Setup-1.0.32.exe` من أحدث إصدار منشور على GitHub Releases (مجلد `dist/` محلي ومستبعد من Git).
 
-> **ترقية قاعدة بيانات موجودة من 1.0.30:** بعد تثبيت الإصدار الجديد، شغّل في SQL Editor ملف `supabase/migrations/20261128000200_close_shift_and_order_guards.sql` ثم أعد تشغيل `supabase/verify_migrations.sql`؛ الأسئلة الخاصة بـ `close_shift` و`profile rank guard` يجب أن تظهر `OK`.
+> **ترقية قاعدة بيانات موجودة من 1.0.31:** بعد تثبيت الإصدار الجديد، شغّل في SQL Editor بالترتيب `supabase/migrations/20261128000200_close_shift_and_order_guards.sql` ثم `supabase/migrations/20261128120000_cancel_refund_and_attendance_guard.sql`، ثم أعد تشغيل `supabase/verify_migrations.sql`؛ الأسئلة الخاصة بـ `close_shift` و`profile rank guard` يجب أن تظهر `OK`. Migration الجديد يمنع فقدان سجل الحضور عند حذف موظف، لذا يعتمد التطبيق على **تعطيل** الموظف (`is_active = false`) بدل حذفه.
 - **أول تشغيل:** شاشة «ربط قاعدة البيانات» → أدخل Project URL وanon public key واضغط «اختبار الاتصال وحفظ» → ثم شاشة إعداد أول مدير (سوبر أدمن). البيانات تُحفظ في `config.json` داخل مجلد بيانات التطبيق؛ بناء الإصدار يمكن أيضاً تضمينهما وقت البناء عبر متغيري `VITE_SUPABASE_URL` و`VITE_SUPABASE_ANON_KEY`.
 - **من الكود:**
 

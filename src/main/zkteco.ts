@@ -25,7 +25,7 @@ type ServiceState = 'running' | 'pending' | 'stopped' | 'absent'
  */
 function serviceState(): ServiceState {
   try {
-    const output = execFileSync('sc.exe', ['query', 'SushiRolls.ZkTeco'], { encoding: 'utf8' })
+    const output = execFileSync('sc.exe', ['query', 'SushiRolls.ZkTeco'], { encoding: 'utf8', timeout: 3000 })
     if (/STATE\s*:\s*4\s+RUNNING/.test(output)) return 'running'
     if (/STATE\s*:\s*[2356]\s+/.test(output)) return 'pending'
     return 'stopped'
@@ -343,6 +343,14 @@ export class ZkTecoBridgeManager {
 
   private handleData(chunk: string): void {
     this.buffer += chunk
+    // A compromised/buggy bridge must not be able to grow the main process
+    // heap without bound by streaming data without a newline.
+    if (this.buffer.length > 1_000_000) {
+      this.buffer = ''
+      this.socket?.destroy()
+      diag('pipe frame limit exceeded; connection dropped')
+      return
+    }
     let newline = this.buffer.indexOf('\n')
     while (newline >= 0) {
       const line = this.buffer.slice(0, newline).trim()

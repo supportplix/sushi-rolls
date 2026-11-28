@@ -41,6 +41,7 @@ export default function PurchasesPage(): JSX.Element {
   const [saving, setSaving] = useState(false)
   const [viewTarget, setViewTarget] = useState<PurchaseOrder | null>(null)
   const [receiveTarget, setReceiveTarget] = useState<PurchaseOrder | null>(null)
+  const [receiving, setReceiving] = useState(false)
   const [cancelTarget, setCancelTarget] = useState<PurchaseOrder | null>(null)
 
   const list = useAsync(async () => {
@@ -82,7 +83,7 @@ export default function PurchasesPage(): JSX.Element {
           supplier_id: supplierId,
           status: 'ordered',
           total: Math.round(total * 100) / 100,
-          paid: parseNum(paid),
+          paid: Math.max(0, Math.min(Math.round(parseNum(paid) * 100) / 100, Math.round(total * 100) / 100)),
           notes: notes.trim() || null,
           created_by: profile?.id ?? null
         })
@@ -114,6 +115,8 @@ export default function PurchasesPage(): JSX.Element {
   }
 
   const receive = async (po: PurchaseOrder): Promise<void> => {
+    if (receiving) return
+    setReceiving(true)
     try {
       const { error } = await db.rpc('receive_purchase', { p_po: po.id })
       if (error) throw error
@@ -124,6 +127,8 @@ export default function PurchasesPage(): JSX.Element {
       void suppliers.reload()
     } catch (err) {
       toast.error(humanError(err))
+    } finally {
+      setReceiving(false)
     }
   }
 
@@ -367,6 +372,7 @@ export default function PurchasesPage(): JSX.Element {
         confirmLabel={t('purchases.receive')}
         danger={false}
         onConfirm={() => receiveTarget && void receive(receiveTarget)}
+        loading={receiving}
       />
 
       <ConfirmDialog

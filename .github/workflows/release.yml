@@ -66,7 +66,7 @@ jobs:
   release:
     name: Publish signed Windows release
     needs: ci
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     permissions:
       contents: write
@@ -94,9 +94,13 @@ jobs:
         shell: pwsh
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:CSC_LINK)) {
             throw 'CSC_LINK secret is required: unsigned releases are not allowed.'
+          }
+          if ([string]::IsNullOrWhiteSpace($env:CSC_KEY_PASSWORD)) {
+            throw 'CSC_KEY_PASSWORD secret is required: a signed release needs the certificate password.'
           }
 
       - name: Build application
