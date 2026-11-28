@@ -4,6 +4,7 @@ import { api } from './ipc'
 
 let status: UpdateStatus = { state: 'idle', currentVersion: '' }
 let started = false
+let unsubscribe: (() => void) | null = null
 const listeners = new Set<() => void>()
 
 function publish(next: UpdateStatus): void {
@@ -15,7 +16,9 @@ export function initUpdates(): void {
   if (started) return
   started = true
   void api.updates.state().then(publish).catch(() => undefined)
-  api.updates.onStatus(publish)
+  // Keep the unsubscribe handle: the status subscription lives for the whole
+  // renderer session, but dropping it silently made future cleanup impossible.
+  unsubscribe = api.updates.onStatus(publish)
 }
 
 export function useUpdateStatus(): UpdateStatus {

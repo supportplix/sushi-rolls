@@ -18,3 +18,4 @@ supabase/.branches/
 .ruv-swarm/
 AUDIT_REPORT.md
 deno.lock
+coverage/

@@ -49,14 +49,15 @@ import { useToast } from '@/components/ui/toast'
 import { fetchOrderFull, ORDER_LIST_SELECT, type OrderFull } from '@/lib/orders'
 import { printA4Invoice, printKitchenTicket, printThermalReceipt } from '@/lib/receipt'
 import { ThermalReceiptPreview } from '@/components/ThermalReceiptPreview'
+import { ErrorBanner } from '@/components/ui/error-banner'
 
 type PeriodFilter = Period | 'all'
 
 const NEXT_STATUS: Record<string, { status: string; label: string } | null> = {
   draft: { status: 'sent_to_kitchen', label: t('orders.kitchen') },
   confirmed: { status: 'sent_to_kitchen', label: t('orders.kitchen') },
-  sent_to_kitchen: { status: 'preparing', label: 'بدء التحضير' },
-  preparing: { status: 'ready', label: 'جاهز' },
+  sent_to_kitchen: { status: 'preparing', label: t('orders.startPreparing') },
+  preparing: { status: 'ready', label: t('orders.ready') },
   ready: { status: 'completed', label: t('orders.complete') },
   completed: null,
   cancelled: null
@@ -180,17 +181,29 @@ export default function OrdersPage(): JSX.Element {
       {
         label: t('orders.reprint'),
         icon: <Printer className="h-3.5 w-3.5" />,
-        onClick: () => void printThermalReceipt({ order: o, items: detail.items, payments: detail.payments, settings })
+        onClick: () => {
+          void printThermalReceipt({ order: o, items: detail.items, payments: detail.payments, settings })
+            .then((res) => { if (!res.ok && res.error) toast.error(res.error) })
+            .catch((err) => toast.error(humanError(err)))
+        }
       },
       {
         label: t('orders.invoiceA4'),
         icon: <FileText className="h-3.5 w-3.5" />,
-        onClick: () => void printA4Invoice({ order: o, items: detail.items, payments: detail.payments, settings })
+        onClick: () => {
+          void printA4Invoice({ order: o, items: detail.items, payments: detail.payments, settings })
+            .then((res) => { if (!res.ok && res.error) toast.error(res.error) })
+            .catch((err) => toast.error(humanError(err)))
+        }
       },
       {
         label: t('receipt.kitchen'),
         icon: <ChefHat className="h-3.5 w-3.5" />,
-        onClick: () => void printKitchenTicket({ order: o, items: detail.items, payments: detail.payments, settings })
+        onClick: () => {
+          void printKitchenTicket({ order: o, items: detail.items, payments: detail.payments, settings })
+            .then((res) => { if (!res.ok && res.error) toast.error(res.error) })
+            .catch((err) => toast.error(humanError(err)))
+        }
       },
       {
         label: t('orders.pay'),
@@ -233,7 +246,7 @@ export default function OrdersPage(): JSX.Element {
         danger: true
       }
     ]
-  }, [detail, can, settings, t])
+  }, [detail, can, settings, t, toast])
 
   return (
     <div>
@@ -263,6 +276,8 @@ export default function OrdersPage(): JSX.Element {
         }
       />
 
+      <ErrorBanner errors={[orders.error]} onRetry={() => void orders.reload()} />
+
       <SectionCard bodyClassName="p-0">
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
           <SearchInput value={search} onChange={setSearch} placeholder={t('orders.search')} className="w-72 max-w-full" />
@@ -280,11 +295,15 @@ export default function OrdersPage(): JSX.Element {
             onChange={setTypeFilter}
             options={[{ value: 'all', ar: t('common.all') }, ...ORDER_TYPES]}
           />
-          <span className="ms-auto text-[11px] text-txt-faint">{num(orders.data?.length ?? 0, 0)} أوردر</span>
+          <span className="ms-auto text-[11px] text-txt-faint">
+            {orders.error ? '—' : num(orders.data?.length ?? 0, 0)} {t('orders.count')}
+          </span>
         </div>
 
         {orders.loading && !orders.data ? (
           <PageLoader />
+        ) : orders.error ? (
+          <EmptyState title={t('common.loadFailed')} icon={<FileText className="h-6 w-6" />} />
         ) : (orders.data ?? []).length === 0 ? (
           <EmptyState title={t('common.empty')} icon={<FileText className="h-6 w-6" />} />
         ) : (
@@ -304,7 +323,19 @@ export default function OrdersPage(): JSX.Element {
             </thead>
             <tbody>
               {(orders.data ?? []).map((o) => (
-                <tr key={o.id} className="cursor-pointer" onClick={() => void openDetail(o.id)}>
+                <tr
+                  key={o.id}
+                  className="cursor-pointer"
+                  tabIndex={0}
+                  onClick={() => void openDetail(o.id)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      void openDetail(o.id)
+                    }
+                  }}
+                >
                   <td className="font-black text-brand-gold">#{o.order_number}</td>
                   <td className="text-xs text-txt-dim">
                     {labelOf(ORDER_TYPES, o.order_type, 'ar')}
@@ -331,10 +362,10 @@ export default function OrdersPage(): JSX.Element {
           </TableWrap>
         )}
 
-        {(orders.data?.length ?? 0) >= limit && (
+        {!orders.error && (orders.data?.length ?? 0) >= limit && (
           <div className="border-t border-line p-3 text-center">
             <Button variant="ghost" size="sm" onClick={() => setLimit((l) => l + 100)}>
-              تحميل المزيد
+              {t('orders.loadMore')}
             </Button>
           </div>
         )}
@@ -520,7 +551,7 @@ export default function OrdersPage(): JSX.Element {
           <Field label={t('common.paymentMethod')}>
             <Select value={payMethod} onChange={setPayMethod} options={PAYMENT_METHODS} />
           </Field>
-          <Field label="رقم مرجعي">
+          <Field label={t('orders.reference')}>
             <input className="input" value={payRef} onChange={(e) => setPayRef(e.target.value)} />
           </Field>
         </div>

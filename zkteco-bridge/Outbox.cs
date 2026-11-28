@@ -39,6 +39,11 @@ namespace SushiRolls.ZkTeco
     {
         public const string DefaultDirectory = @"C:\ProgramData\SUSHI ROLLS\zkteco";
         private const string FileName = "outbox.json";
+        // Bounds the file (and therefore every full-file rewrite) under a long
+        // Supabase outage. Oldest synced entries go first; if the pending
+        // backlog itself exceeds the cap the oldest pending entries are dropped
+        // with a diagnostic so the outbox cannot grow without limit.
+        private const int MaxRetainedEntries = 5000;
         private readonly object sync = new object();
         private readonly string filePath;
         private readonly Mutex fileMutex;
@@ -82,6 +87,7 @@ namespace SushiRolls.ZkTeco
                         Synced = false
                     };
                     entries.Add(added);
+                    ApplyRetention(entries);
                     WriteAtomic(OutboxJson.WriteArray(entries));
                     return added;
                 });
@@ -128,7 +134,11 @@ namespace SushiRolls.ZkTeco
                         known.Add(hashes[i]);
                         added.Add(entry);
                     }
-                    if (added.Count > 0) WriteAtomic(OutboxJson.WriteArray(entries));
+                    if (added.Count > 0)
+                    {
+                        ApplyRetention(entries);
+                        WriteAtomic(OutboxJson.WriteArray(entries));
+                    }
                     return (IReadOnlyList<OutboxEntry>)added;
                 });
             }
@@ -217,12 +227,18 @@ namespace SushiRolls.ZkTeco
                 CheckDisposed();
                 WithFileLock(() =>
                 {
+                    var all = ReadAllCore();
                     var retained = new List<OutboxEntry>();
                     var hashes = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (var entry in ReadAllCore())
+                    foreach (var entry in all)
                     {
                         if (!entry.Synced && hashes.Add(entry.PayloadHash)) retained.Add(entry);
                     }
+                    var truncated = ApplyRetention(retained);
+                    // The sync loop calls this every few seconds. If every entry
+                    // was already pending and unique, the retained set is exactly
+                    // what is on disk: do not rewrite (and churn) the file at all.
+                    if (!truncated && retained.Count == all.Count) return true;
                     WriteAtomic(OutboxJson.WriteArray(retained));
                     return true;
                 });
@@ -304,6 +320,42 @@ namespace SushiRolls.ZkTeco
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
+        }
+
+        /// <summary>
+        /// Keeps the persisted outbox bounded. Already-synced entries are the
+        /// cheapest to forget; only if those are not enough do we sacrifice the
+        /// oldest pending events, and that is always reported.
+        /// </summary>
+        private static bool ApplyRetention(List<OutboxEntry> entries)
+        {
+            if (entries.Count <= MaxRetainedEntries) return false;
+            var excess = entries.Count - MaxRetainedEntries;
+            var droppedSynced = 0;
+            for (var i = 0; i < entries.Count && droppedSynced < excess;)
+            {
+                if (entries[i].Synced) { entries.RemoveAt(i); droppedSynced++; }
+                else i++;
+            }
+            var droppedPending = 0;
+            while (droppedSynced + droppedPending < excess && entries.Count > 0)
+            {
+                entries.RemoveAt(0);
+                droppedPending++;
+            }
+            var dropped = droppedSynced + droppedPending;
+            if (dropped > 0)
+            {
+                LogDiagnostic("outbox retention cap " + MaxRetainedEntries + " exceeded: dropped " +
+                    dropped + " oldest entries (" + droppedSynced + " synced, " + droppedPending + " pending)");
+            }
+            return dropped > 0;
+        }
+
+        private static void LogDiagnostic(string message)
+        {
+            try { Console.Error.WriteLine("[zkteco] " + message); }
+            catch (Exception) { }
         }
 
         private void CheckDisposed()

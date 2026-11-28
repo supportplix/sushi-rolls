@@ -49,7 +49,9 @@ function webFallback(): SushiApi {
         return { ok: true }
       },
       openExternal: async (url: string) => {
-        window.open(url, '_blank')
+        // Match the Electron main-process guard: never open arbitrary schemes.
+        if (!/^https:\/\//i.test(url)) return { ok: false, error: 'INVALID_URL' }
+        window.open(url, '_blank', 'noopener,noreferrer')
         return { ok: true }
       }
     },

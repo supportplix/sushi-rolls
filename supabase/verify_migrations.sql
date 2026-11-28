@@ -45,6 +45,40 @@ with expected(label, present) as (
     select 1 from pg_proc p where p.oid = to_regprocedure('public.owner_delete(text,uuid)')
       and pg_get_functiondef(p.oid) like '%deleted_rows%'
   )
+  -- 20261128130000 backup_and_ledger_hardening
+  union all select '20261128130000: dashboard profit excludes tax', exists (
+    select 1 from pg_proc p where p.oid = to_regprocedure('public.get_dashboard(timestamptz,timestamptz,text)')
+      and pg_get_functiondef(p.oid) like '%(v_sales - v_tax) - v_cogs - v_expenses%'
+  )
+  union all select '20261128130000: purchase_orders number unique', exists (
+    select 1 from pg_indexes where schemaname = 'public' and tablename = 'purchase_orders'
+      and indexname = 'purchase_orders_number_key'
+  )
+  union all select '20261128130000: user_permissions 31-key check', exists (
+    select 1 from pg_constraint where conrelid = 'public.user_permissions'::regclass
+      and conname = 'user_permissions_permission_check'
+  )
+  union all select '20261128130000: audit entity/entity_id index', exists (
+    select 1 from pg_indexes where schemaname = 'public' and tablename = 'audit_logs'
+      and indexname = 'audit_logs_entity_entity_id_idx'
+  )
+  union all select '20261128130000: audit created_at index', exists (
+    select 1 from pg_indexes where schemaname = 'public' and tablename = 'audit_logs'
+      and indexname = 'audit_logs_created_at_idx'
+  )
+  union all select '20261128130000: instance_status anon kept (connect screen)', exists (
+    select 1 from pg_proc p where p.oid = to_regprocedure('public.instance_status()')
+      and has_function_privilege('anon', p.oid, 'EXECUTE')
+  )
+  union all select '20261128130000: audit_trigger handles tables without id', exists (
+    select 1 from pg_proc p where p.oid = to_regprocedure('public.audit_trigger()')
+      and pg_get_functiondef(p.oid) like '%to_jsonb(old)%'
+  )
+  union all select '20261128130000: backup covers operational tables', exists (
+    select 1 from pg_proc p where p.oid = to_regprocedure('public.admin_restore_backup(jsonb)')
+      and pg_get_functiondef(p.oid) like '%''order_item_extras''%'
+      and pg_get_functiondef(p.oid) like '%''audit_logs''%'
+  )
 )
 select label, case when present then 'OK' else 'MISSING' end as status
 from expected

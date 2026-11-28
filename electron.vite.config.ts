@@ -35,7 +35,33 @@ export default defineConfig(({ mode }) => {
         }
       },
       plugins: [react()],
-      build: { chunkSizeWarningLimit: 3000 }
+      build: {
+        chunkSizeWarningLimit: 3000,
+        rollupOptions: {
+          output: {
+            // Charting and spreadsheet libraries are only needed by a couple of
+            // screens; keep them out of the renderer entry chunk (they are
+            // pulled in on demand by the corresponding lazy page imports).
+            manualChunks(id: string): string | undefined {
+              const path = id.replace(/\\/g, '/')
+              if (!path.includes('/node_modules/')) return undefined
+              if (
+                path.includes('/node_modules/recharts/') ||
+                path.includes('/node_modules/recharts-scale/') ||
+                path.includes('/node_modules/react-smooth/') ||
+                path.includes('/node_modules/victory-vendor/')
+              ) {
+                return 'charts'
+              }
+              if (path.includes('/node_modules/xlsx/')) return 'sheets'
+              // Explicitly pin shared packages (react, react-dom, clsx, ...) so
+              // Rollup cannot hoist them into the lazy charts/sheets chunks and
+              // turn those into eagerly preloaded entry dependencies.
+              return 'vendor'
+            }
+          }
+        }
+      }
     }
   }
 })

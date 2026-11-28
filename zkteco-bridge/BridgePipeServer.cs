@@ -331,7 +331,8 @@ namespace SushiRolls.ZkTeco
                     BridgeConfig.Save(
                         request.ContainsKey("supabaseUrl") ? Convert.ToString(request["supabaseUrl"]) ?? "" : "",
                         request.ContainsKey("deviceToken") ? Convert.ToString(request["deviceToken"]) ?? "" : "",
-                        request.ContainsKey("timezone") ? Convert.ToString(request["timezone"]) ?? "" : "Africa/Cairo");
+                        request.ContainsKey("timezone") ? Convert.ToString(request["timezone"]) ?? "" : "Africa/Cairo",
+                        request.ContainsKey("expectedClientPath") ? Convert.ToString(request["expectedClientPath"]) ?? "" : null);
                     return new Dictionary<string, object> { { "id", id }, { "ok", true } };
                 }
                 catch (Exception)
@@ -460,14 +461,29 @@ namespace SushiRolls.ZkTeco
         }
 
         /// <summary>
-        /// Only the app's own executable may obtain a challenge. Candidate paths
-        /// are derived from this bridge's own location, covering both the dev
-        /// tree and the packaged resources/zkteco layout.
+        /// Only the app's own executable may obtain a challenge. An exact path
+        /// supplied by configuration wins; the ancestor search below is only a
+        /// fallback for installations that have not configured one yet (and for
+        /// the fake-device test harness).
         /// </summary>
         private static bool IsAllowedImagePath(string imagePath)
         {
             var actual = NormalizePath(imagePath);
             if (actual == null) return false;
+            var expected = BridgeConfig.Load().ExpectedClientPath;
+            if (!String.IsNullOrWhiteSpace(expected))
+            {
+                var configured = NormalizePath(expected);
+                if (configured != null && File.Exists(configured))
+                {
+                    // Exact match only: an unrelated electron.exe anywhere under
+                    // a parent directory must not request a challenge.
+                    return String.Equals(configured, actual, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            // No usable configured path (none configured, or the configured
+            // executable no longer exists after a reinstall): keep the previous
+            // behaviour so a first run / fake-device test can bootstrap auth.
             string bridgeLocation;
             try { bridgeLocation = typeof(BridgePipeServer).Assembly.Location; }
             catch (Exception) { return false; }

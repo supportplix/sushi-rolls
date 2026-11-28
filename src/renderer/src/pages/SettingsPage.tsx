@@ -56,6 +56,7 @@ export default function SettingsPage(): JSX.Element {
   const [version, setVersion] = useState('')
   const [confirmRestore, setConfirmRestore] = useState(false)
   const [busyBackup, setBusyBackup] = useState(false)
+  const [testingPrint, setTestingPrint] = useState(false)
 
   const [restaurant, setRestaurant] = useState({ name: 'SUSHI ROLLS', phone: '', address: '' })
   const [tax, setTax] = useState({ enabled: false, rate: '14', inclusive: false })
@@ -119,15 +120,23 @@ export default function SettingsPage(): JSX.Element {
   }, [settings, restaurant, receipt, printing])
 
   const testPrint = async (): Promise<void> => {
-    const width = printing.width === '58' ? 58 : 80
-    const res = await printSampleReceipt({
-      ...(settings ?? {}),
-      restaurant,
-      receipt,
-      printing: { width, printer: printing.printer }
-    })
-    if (res.ok) toast.success(t('settings.testPrinted'))
-    else if (res.error) toast.error(res.error)
+    if (testingPrint) return
+    setTestingPrint(true)
+    try {
+      const width = printing.width === '58' ? 58 : 80
+      const res = await printSampleReceipt({
+        ...(settings ?? {}),
+        restaurant,
+        receipt,
+        printing: { width, printer: printing.printer }
+      })
+      if (res.ok) toast.success(t('settings.testPrinted'))
+      else toast.error(res.error ?? t('common.error'))
+    } catch (err) {
+      toast.error(humanError(err))
+    } finally {
+      setTestingPrint(false)
+    }
   }
 
   const tabs: { value: Tab; label: string; icon: JSX.Element }[] = [
@@ -139,7 +148,7 @@ export default function SettingsPage(): JSX.Element {
           { value: 'printing' as Tab, label: t('settings.printing'), icon: <Printer className="h-3.5 w-3.5" /> }
         ]
       : []),
-    ...(canManageDevice ? [{ value: 'zkteco' as Tab, label: 'جهاز البصمة', icon: <Fingerprint className="h-3.5 w-3.5" /> }] : []),
+    ...(canManageDevice ? [{ value: 'zkteco' as Tab, label: t('settings.zkteco'), icon: <Fingerprint className="h-3.5 w-3.5" /> }] : []),
     ...(canManageSettings ? [{ value: 'session' as Tab, label: t('settings.session'), icon: <Timer className="h-3.5 w-3.5" /> }] : []),
     ...(canBackup ? [{ value: 'backup' as Tab, label: t('settings.backup'), icon: <ServerCog className="h-3.5 w-3.5" /> }] : []),
     ...(canManageSettings ? [{ value: 'about' as Tab, label: t('settings.about'), icon: <Info className="h-3.5 w-3.5" /> }] : [])
@@ -248,19 +257,24 @@ export default function SettingsPage(): JSX.Element {
                 <Button icon={saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} onClick={() => void saveKey('printing', { width: Number(printing.width), printer: printing.printer })} disabled={saving}>
                   {t('common.save')}
                 </Button>
-                <Button variant="ghost" icon={<Printer className="h-4 w-4" />} onClick={() => void testPrint()}>
+                <Button
+                  variant="ghost"
+                  icon={testingPrint ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
+                  disabled={testingPrint}
+                  onClick={() => void testPrint()}
+                >
                   {t('settings.testPrint')}
                 </Button>
               </div>
             </div>
 
             <div className="rounded-2xl border border-white/[0.08] bg-black/40 p-4">
-              <div className="mb-2 text-xs font-bold text-txt-dim">معاينة مباشرة للإيصال الحراري</div>
+              <div className="mb-2 text-xs font-bold text-txt-dim">{t('settings.receiptPreview')}</div>
               <ThermalReceiptPreview
                 data={sampleReceiptData}
                 initialWidth={Number(printing.width) === 58 ? 58 : 80}
                 onWidthChange={(w) => setPrinting((p) => ({ ...p, width: String(w) }))}
-                onPrint={() => void testPrint()}
+                onPrint={testingPrint ? () => undefined : () => void testPrint()}
               />
             </div>
           </div>

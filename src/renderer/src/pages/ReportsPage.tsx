@@ -33,6 +33,7 @@ import {
   Tabs
 } from '@/components/ui/primitives'
 import { DatePicker } from '@/components/ui/datepicker'
+import { ErrorBanner } from '@/components/ui/error-banner'
 import { useToast } from '@/components/ui/toast'
 import { buildSimpleReportHtml, exportCsv, exportPdf, exportXlsx } from '@/lib/export'
 import { logoDataUrl } from '@/lib/logo'
@@ -286,7 +287,7 @@ export default function ReportsPage(): JSX.Element {
   const periodTab = tab !== 'inventory' && tab !== 'customers'
   const isEmpty = !!report.data && (!!report.data.empty || report.data.rows.length === 0)
   const emptyInfo = report.data?.empty ?? { title: t('reports.noData'), hint: t('reports.noDataHint') }
-  const canExport = !!report.data && !report.loading && !isEmpty
+  const canExport = !!report.data && !report.loading && !report.error && !isEmpty
 
   return (
     <div>
@@ -315,6 +316,8 @@ export default function ReportsPage(): JSX.Element {
         }
       />
 
+      <ErrorBanner errors={[report.error]} onRetry={() => void report.reload()} />
+
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="min-w-0 max-w-full overflow-x-auto no-scrollbar">
           <Tabs
@@ -341,7 +344,7 @@ export default function ReportsPage(): JSX.Element {
         )}
       </div>
 
-      {!report.loading && report.data?.cards && (
+      {!report.loading && !report.error && report.data?.cards && (
         <div
           className={cn(
             'mb-3 grid gap-3',
@@ -365,6 +368,8 @@ export default function ReportsPage(): JSX.Element {
       >
         {report.loading ? (
           <PageLoader />
+        ) : report.error ? (
+          <EmptyState icon={<BarChart3 className="h-6 w-6" />} title={t('common.loadFailed')} />
         ) : isEmpty ? (
           <EmptyState icon={<BarChart3 className="h-6 w-6" />} title={emptyInfo.title} hint={emptyInfo.hint} />
         ) : (

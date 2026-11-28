@@ -14,6 +14,7 @@
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:edge": "deno test --allow-all --node-modules-dir=none supabase/functions/device-sync/device-sync.test.ts",
     "check:migrations": "node scripts/check-migrations.mjs",
     "dist": "npm run build && electron-builder --win nsis"
@@ -36,6 +37,7 @@
     "@types/react": "^18.3.5",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
+    "@vitest/coverage-v8": "^2.1.9",
     "autoprefixer": "^10.4.20",
     "electron": "^32.1.2",
     "electron-builder": "^25.1.8",

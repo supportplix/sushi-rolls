@@ -49,6 +49,7 @@ import {
   StatCard,
   Tabs
 } from '@/components/ui/primitives'
+import { ErrorBanner } from '@/components/ui/error-banner'
 
 interface DashboardData {
   sales: number
@@ -175,7 +176,12 @@ export default function Dashboard(): JSX.Element {
         }
       />
 
-      {!d && dash.loading ? (
+      <ErrorBanner
+        errors={[dash.error, days.error, methods.error, types.error]}
+        onRetry={reloadAll}
+      />
+
+      {dash.error ? null : !d && dash.loading ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {Array.from({ length: 8 }).map((_, i) => (
             <Skeleton key={i} className="h-[86px]" />
@@ -207,7 +213,9 @@ export default function Dashboard(): JSX.Element {
               className="xl:col-span-2"
               bodyClassName="p-3 pb-1"
             >
-              {days.data && days.data.some((d) => Number(d.sales) > 0) ? (
+              {days.error ? (
+                <div className="grid h-[264px] place-items-center text-xs font-semibold text-brand-redSoft">{t('common.loadFailed')}</div>
+              ) : days.data && days.data.some((d) => Number(d.sales) > 0) ? (
                 <ResponsiveContainer width="100%" height={264}>
                   <AreaChart data={days.data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                     <defs>
@@ -245,7 +253,9 @@ export default function Dashboard(): JSX.Element {
             </SectionCard>
 
             <SectionCard title={t('dashboard.chart.methods')} bodyClassName="p-3">
-              {methods.data && methods.data.length > 0 ? (
+              {methods.error ? (
+                <div className="grid h-[230px] place-items-center text-xs font-semibold text-brand-redSoft">{t('common.loadFailed')}</div>
+              ) : methods.data && methods.data.length > 0 ? (
                 <div className="flex items-center gap-2">
                   <div className="relative w-[55%]">
                     <ResponsiveContainer width="100%" height={230}>
@@ -345,7 +355,9 @@ export default function Dashboard(): JSX.Element {
               bodyClassName="p-4"
             >
               <div className="space-y-3">
-                {(types.data ?? []).map((row, i) => {
+                {types.error ? (
+                  <div className="grid h-24 place-items-center text-xs font-semibold text-brand-redSoft">{t('common.loadFailed')}</div>
+                ) : (types.data ?? []).map((row, i) => {
                   const total = (types.data ?? []).reduce((s, r) => s + Number(r.amount), 0) || 1
                   const width = Math.max(4, Math.round((Number(row.amount) / total) * 100))
                   return (
@@ -363,7 +375,7 @@ export default function Dashboard(): JSX.Element {
                     </div>
                   )
                 })}
-                {(!types.data || types.data.length === 0) && (
+                {!types.error && (!types.data || types.data.length === 0) && (
                   <div className="grid h-24 place-items-center text-xs text-txt-faint">{t('common.empty')}</div>
                 )}
               </div>

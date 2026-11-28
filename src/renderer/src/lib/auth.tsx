@@ -255,15 +255,26 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
 
   useEffect(() => {
     if (phase !== 'app') return
+    const c = clientRef.current
+    if (!c) return
     let last = Date.now()
     const bump = (): void => {
       last = Date.now()
     }
     const events = ['mousedown', 'keydown', 'touchstart', 'wheel']
     events.forEach((e) => window.addEventListener(e, bump, { passive: true }))
-    const minutes = settings.session?.timeout_minutes ?? 480
+    // Security default: 60 minutes of idle time. Operators can still raise it
+    // from Settings, but an 8-hour default is far too long for a POS terminal.
+    const minutes = settings.session?.timeout_minutes ?? 60
     const timer = setInterval(() => {
-      if (Date.now() - last > minutes * 60_000) void signOut()
+      // Also detects a failed token refresh: getSession() has no session once
+      // the refresh token expires or is revoked server-side.
+      void c.auth.getSession().then(
+        ({ data }) => {
+          if (!data.session || Date.now() - last > minutes * 60_000) void signOut()
+        },
+        () => undefined
+      )
     }, 30_000)
     return () => {
       events.forEach((e) => window.removeEventListener(e, bump))

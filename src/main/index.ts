@@ -223,7 +223,13 @@ function wait(ms: number): Promise<void> {
 }
 
 async function loadHtml(win: BrowserWindow, html: string): Promise<void> {
-  const dataUrl = 'data:text/html;charset=utf-8;base64,' + Buffer.from(html, 'utf-8').toString('base64')
+  // Print windows render untrusted-ish order data as HTML. They have no Node
+  // access, but a CSP still stops any injected inline script from running.
+  const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; media-src data:">'
+  const guarded = /<head[^>]*>/i.test(html)
+    ? html.replace(/<head[^>]*>/i, (match) => `${match}${csp}`)
+    : `${csp}${html}`
+  const dataUrl = 'data:text/html;charset=utf-8;base64,' + Buffer.from(guarded, 'utf-8').toString('base64')
   await win.loadURL(dataUrl)
   await win.webContents
     .executeJavaScript(`
@@ -346,7 +352,8 @@ ipcMain.handle('print:receipt', async (_e, raw): Promise<PrintResult> => {
     })
     return result
   } catch (err) {
-    return { ok: false, error: String(err) }
+    console.error('[print:receipt]', err)
+    return { ok: false, error: 'PRINT_FAILED' }
   } finally {
     win.destroy()
   }
@@ -373,7 +380,8 @@ ipcMain.handle('print:pdf', async (_e, raw): Promise<SaveResult> => {
     writeFileSync(save.filePath, pdf)
     return { ok: true, path: save.filePath }
   } catch (err) {
-    return { ok: false, error: String(err) }
+    console.error('[print:pdf]', err)
+    return { ok: false, error: 'PDF_FAILED' }
   } finally {
     win.destroy()
   }
@@ -395,7 +403,8 @@ ipcMain.handle('file:save', async (_e, raw): Promise<SaveResult> => {
     writeFileSync(save.filePath, decoded)
     return { ok: true, path: save.filePath }
   } catch (err) {
-    return { ok: false, error: String(err) }
+    console.error('[file:save]', err)
+    return { ok: false, error: 'FILE_SAVE_FAILED' }
   }
 })
 
@@ -422,7 +431,8 @@ ipcMain.handle('file:open', async (_e, raw): Promise<OpenResult> => {
       dataBase64: data.toString('base64')
     }
   } catch (err) {
-    return { ok: false, error: String(err) }
+    console.error('[file:open]', err)
+    return { ok: false, error: 'FILE_OPEN_FAILED' }
   }
 })
 

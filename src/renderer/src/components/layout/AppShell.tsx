@@ -53,7 +53,7 @@ interface NavGroup {
 
 const GROUPS: NavGroup[] = [
   {
-    label: 'الرئيسية',
+    label: t('nav.group.main'),
     items: [
       { to: '/', label: t('nav.dashboard'), icon: <LayoutDashboard className="h-[18px] w-[18px]" />, perms: ['dashboard.view'] },
       { to: '/live', label: t('nav.live'), icon: <Activity className="h-[18px] w-[18px]" />, perms: ['dashboard.view'] },
@@ -61,7 +61,7 @@ const GROUPS: NavGroup[] = [
     ]
   },
   {
-    label: 'التشغيل',
+    label: t('nav.group.operations'),
     items: [
       { to: '/orders', label: t('nav.orders'), icon: <ReceiptText className="h-[18px] w-[18px]" />, perms: ['orders.view', 'pos.use'] },
       { to: '/tables', label: t('nav.tables'), icon: <Coffee className="h-[18px] w-[18px]" />, perms: ['tables.manage'] },
@@ -69,7 +69,7 @@ const GROUPS: NavGroup[] = [
     ]
   },
   {
-    label: 'الكتالوج',
+    label: t('nav.group.catalog'),
     items: [
       { to: '/menu', label: t('nav.menu'), icon: <BookOpen className="h-[18px] w-[18px]" />, perms: ['menu.view', 'menu.manage'] },
       { to: '/inventory', label: t('nav.inventory'), icon: <Boxes className="h-[18px] w-[18px]" />, perms: ['inventory.view', 'inventory.manage'] },
@@ -78,27 +78,27 @@ const GROUPS: NavGroup[] = [
     ]
   },
   {
-    label: 'العملاء',
+    label: t('nav.group.customers'),
     items: [
       { to: '/customers', label: t('nav.customers'), icon: <UsersRound className="h-[18px] w-[18px]" />, perms: ['customers.view'] }
     ]
   },
   {
-    label: 'المالية',
+    label: t('nav.group.finance'),
     items: [
       { to: '/expenses', label: t('nav.expenses'), icon: <Wallet className="h-[18px] w-[18px]" />, perms: ['expenses.view', 'expenses.manage'] },
       { to: '/cash', label: t('nav.cash'), icon: <Banknote className="h-[18px] w-[18px]" />, perms: ['cash.manage', 'cash.review'] }
     ]
   },
   {
-    label: 'الفريق',
+    label: t('nav.group.team'),
     items: [
       { to: '/employees', label: t('nav.employees'), icon: <Users className="h-[18px] w-[18px]" />, perms: ['employees.view', 'employees.manage'] },
       { to: '/reports', label: t('nav.reports'), icon: <BarChart3 className="h-[18px] w-[18px]" />, perms: ['reports.view'] }
     ]
   },
   {
-    label: 'الإدارة',
+    label: t('nav.group.admin'),
     items: [
       { to: '/users', label: t('nav.users'), icon: <UsersRound className="h-[18px] w-[18px]" />, perms: ['users.manage'] },
       { to: '/settings', label: t('nav.settings'), icon: <Settings className="h-[18px] w-[18px]" />, perms: ['settings.manage', 'backup.manage'] },
@@ -273,7 +273,7 @@ export function AppShell(): JSX.Element {
             onClick={() => setCollapsed((v) => !v)}
             className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg py-1.5 text-[10px] font-semibold text-txt-faint transition hover:bg-white/[0.04] hover:text-txt-dim"
           >
-            {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : (<><ChevronLeft className="h-3.5 w-3.5" /> تصغير القائمة</>)}
+            {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : (<><ChevronLeft className="h-3.5 w-3.5" /> {t('nav.collapse')}</>)}
           </button>
         </div>
       </aside>

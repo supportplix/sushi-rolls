@@ -100,11 +100,11 @@ export default function EmployeesPage(): JSX.Element {
         return false
       }
       if (result.status === 'enrolled' || result.status === 'completed') {
-        if (!silent) toast.success('تم تسجيل البصمة بنجاح')
+        if (!silent) toast.success(t('employees.enrollSuccess'))
         void employeeDevices.reload()
         return true
       }
-      if (!silent) toast.error('لم يتم تسجيل بصمة جديدة — تأكد أن الموظف سجّل البصمة من قائمة الجهاز ثم أعد التحقق')
+      if (!silent) toast.error(t('employees.enrollCheckFailed'))
       return false
     } catch (err) {
       if (!silent) toast.error(humanError(err))
@@ -205,7 +205,7 @@ export default function EmployeesPage(): JSX.Element {
   const notifyPunch = (name: string, label: string): void => {
     try {
       if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification('SUSHI ROLLS — الحضور والانصراف', { body: `${name} ${label}` })
+        new Notification(t('employees.notificationTitle'), { body: `${name} ${label}` })
       }
     } catch {
       // Notifications are optional; the in-app toast below is the fallback.
@@ -246,12 +246,12 @@ export default function EmployeesPage(): JSX.Element {
         const outKey = `out:${row.id}`
         if (!seenPunches.current.has(inKey)) {
           seenPunches.current.add(inKey)
-          notifyPunch(row.employees?.full_name ?? 'موظف', 'سجّل الحضور')
+          notifyPunch(row.employees?.full_name ?? t('employees.unknownEmployee'), t('employees.punchIn'))
           fresh = true
         }
         if (row.check_out && !seenPunches.current.has(outKey)) {
           seenPunches.current.add(outKey)
-          notifyPunch(row.employees?.full_name ?? 'موظف', 'سجّل الانصراف')
+          notifyPunch(row.employees?.full_name ?? t('employees.unknownEmployee'), t('employees.punchOut'))
           fresh = true
         }
       }
@@ -314,31 +314,31 @@ export default function EmployeesPage(): JSX.Element {
     const live = liveEnrollment?.employeeId === employeeId ? liveEnrollment.status?.enrollmentStatus : null
     if (live) {
       const labels: Record<string, string> = {
-        starting: 'جارٍ تجهيز الجهاز',
-        awaiting_scan: 'اليوزر على الجهاز — سجّل البصمة من قائمة الجهاز',
-        scanning: 'جارٍ قراءة البصمة',
-        enrolled: 'تم تسجيل البصمة',
-        completed: 'تم تسجيل البصمة',
-        failed: 'فشل تسجيل البصمة',
-        timed_out: 'انتهت مهلة التسجيل',
-        cancelled: 'تم إلغاء التسجيل'
+        starting: t('employees.fpStarting'),
+        awaiting_scan: t('employees.fpAwaitingScan'),
+        scanning: t('employees.fpScanning'),
+        enrolled: t('employees.fpEnrolled'),
+        completed: t('employees.fpEnrolled'),
+        failed: t('employees.fpFailed'),
+        timed_out: t('employees.fpTimedOut'),
+        cancelled: t('employees.fpCancelled')
       }
       const color = live === 'enrolled' || live === 'completed' ? '#3DBE7A' : live === 'failed' || live === 'timed_out' ? '#E36B6B' : '#E4BE54'
       return { label: labels[live] ?? live, color }
     }
     const employeeCommands = (commands.data ?? []).filter((c) => c.employee_id === employeeId)
     const pending = employeeCommands.find((c) => c.status === 'pending' || c.status === 'processing')
-    if (pending) return { label: pending.type === 'start_enrollment' ? 'في انتظار البصمة' : 'جارٍ التجهيز', color: '#E4BE54' }
+    if (pending) return { label: pending.type === 'start_enrollment' ? t('employees.fpAwaiting') : t('employees.fpPreparing'), color: '#E4BE54' }
     const latestCommand = employeeCommands[0]
-    if (latestCommand?.status === 'failed' || latestCommand?.status === 'timed_out') {
-      return { label: 'فشل التسجيل', color: '#E36B6B' }
+    if (latestCommand?.status === 'failed') {
+      return { label: t('employees.fpRegisterFailed'), color: '#E36B6B' }
     }
     const mapping = (employeeDevices.data ?? []).find((item) => item.employee_id === employeeId)
-    if (!mapping) return { label: 'غير مسجل', color: '#6B7176' }
-    if (mapping.enrollment_status === 'enrolled') return { label: 'بصمة مسجلة', color: '#3DBE7A' }
-    if (mapping.enrollment_status === 'disabled') return { label: 'معطّل على الجهاز', color: '#6B7176' }
-    if (mapping.enrollment_status === 'failed') return { label: 'فشل التسجيل', color: '#E36B6B' }
-    return { label: 'بانتظار التسجيل', color: '#E4BE54' }
+    if (!mapping) return { label: t('employees.fpNotRegistered'), color: '#6B7176' }
+    if (mapping.enrollment_status === 'enrolled') return { label: t('employees.fpRegistered'), color: '#3DBE7A' }
+    if (mapping.enrollment_status === 'disabled') return { label: t('employees.fpDisabled'), color: '#6B7176' }
+    if (mapping.enrollment_status === 'failed') return { label: t('employees.fpRegisterFailed'), color: '#E36B6B' }
+    return { label: t('employees.fpPending'), color: '#E4BE54' }
   }
 
   const runZk = async (
@@ -352,10 +352,15 @@ export default function EmployeesPage(): JSX.Element {
         const commandId = await enrollFingerprintLive(db, employeeId, employee?.full_name ?? 'Employee')
         setLiveEnrollment({ employeeId, commandId, status: null })
         startLiveWatch(employeeId, commandId)
-        toast.success('تمت إضافة الموظف على الجهاز — سجّل البصمة من الجهاز والمتابعة لايف')
+        // The progress dialog reads the command row: without its id every
+        // state collapsed to "preparing" and the live steps never rendered.
+        setEnrollmentCommandId(commandId)
+        setEnrollmentError(null)
+        setEnrollmentTarget({ id: employeeId, full_name: employee?.full_name ?? '' })
+        toast.success(t('employees.deviceAdded'))
       } else {
         await enqueueEmployeeCommand(db, employeeId, 'delete_user', `disable-${employeeId}-${Date.now()}`)
-        toast.success('تم إرسال أمر الحذف من الجهاز')
+        toast.success(t('employees.deviceDeleteSent'))
       }
       void employeeDevices.reload()
       void commands.reload()
@@ -375,6 +380,7 @@ export default function EmployeesPage(): JSX.Element {
   const save = async (): Promise<void> => {
     if (!form.full_name.trim()) return
     setSaving(true)
+    let enrolledNew = false
     try {
       const payload = {
         full_name: form.full_name.trim(),
@@ -401,15 +407,19 @@ export default function EmployeesPage(): JSX.Element {
             const commandId = await enrollFingerprintLive(db, employeeId, form.full_name.trim())
             setLiveEnrollment({ employeeId, commandId, status: null })
             startLiveWatch(employeeId, commandId)
+            setEnrollmentCommandId(commandId)
+            setEnrollmentError(null)
+            enrolledNew = true
           }
         } catch (zkError) {
           const message = humanError(zkError, true)
           setEnrollmentError(message)
-          toast.error(`تم حفظ الموظف، لكن تعذر تجهيز البصمة: ${message}`)
+          toast.error(t('employees.saveEnrollFailed', { message }))
         }
       }
       toast.success(t('employees.added'))
       setOpen(false)
+      if (enrolledNew) setEnrollmentTarget({ id: employeeId, full_name: form.full_name.trim() })
       void list.reload()
     } catch (err) {
       toast.error(humanError(err))
@@ -421,7 +431,7 @@ export default function EmployeesPage(): JSX.Element {
   const hours = (a: Attendance): string => {
     if (!a.check_out) return '—'
     const h = (new Date(a.check_out).getTime() - new Date(a.check_in).getTime()) / 3600000
-    return `${num(h, 1)} س`
+    return `${num(h, 1)} ${t('employees.hoursUnit')}`
   }
 
   const enrollmentCommand = commands.data?.find((command) => command.id === enrollmentCommandId) ?? null
@@ -435,7 +445,7 @@ export default function EmployeesPage(): JSX.Element {
           ? 'scanning'
           : enrollmentCommand.status === 'completed'
             ? 'completed'
-            : enrollmentCommand.status === 'failed' || enrollmentCommand.status === 'timed_out' || enrollmentCommand.status === 'cancelled'
+            : enrollmentCommand.status === 'failed' || enrollmentCommand.status === 'cancelled'
               ? 'error'
               : 'pending'
 
@@ -454,7 +464,7 @@ export default function EmployeesPage(): JSX.Element {
           setEnrollmentCommandId(null)
           setEnrollmentError(null)
         }}
-        title="تسجيل بصمة الموظف"
+        title={t('employees.enrollTitle')}
         subtitle={enrollmentTarget?.full_name}
         size="sm"
       >
@@ -469,33 +479,33 @@ export default function EmployeesPage(): JSX.Element {
           <div>
             <h3 className="text-sm font-bold">
               {enrollmentState === 'preparing'
-                ? 'جارٍ تجهيز الموظف وإرسال الأمر للجهاز'
+                ? t('employees.enrollPreparing')
                 : enrollmentState === 'pending'
-                  ? 'تم إرسال الأمر، في انتظار استجابة الجهاز'
+                  ? t('employees.enrollSent')
                   : enrollmentState === 'scanning'
-                    ? 'ضع إصبعك على حساس جهاز البصمة'
+                    ? t('employees.enrollPlaceFinger')
                     : enrollmentState === 'completed'
-                      ? 'تم تسجيل البصمة بنجاح'
-                      : 'تعذر تسجيل البصمة'}
+                      ? t('employees.enrollSuccess')
+                      : t('employees.enrollFailed')}
             </h3>
             {enrollmentState === 'scanning' && (
               <p className="mt-2 text-xs leading-6 text-txt-dim">
-                اتبع التعليمات التي تظهر على شاشة جهاز ZKTeco حتى يكتمل التسجيل.
+                {t('employees.enrollHint')}
               </p>
             )}
             {enrollmentState === 'error' && (
               <p className="mt-2 text-xs leading-6 text-brand-redSoft">
-                {enrollmentError ?? enrollmentCommand?.last_error ?? 'تعذر تنفيذ أمر التسجيل على الجهاز'}
+                {enrollmentError ?? enrollmentCommand?.last_error ?? t('employees.enrollDeviceError')}
               </p>
             )}
             {enrollmentState === 'preparing' && (
               <p className="mt-2 text-xs leading-6 text-txt-dim">
-                سيظهر لك طلب وضع الإصبع عند جاهزية الجهاز. اترك الشاشة مفتوحة أثناء التجهيز.
+                {t('employees.enrollPrepareHint')}
               </p>
             )}
           </div>
           {(enrollmentState === 'preparing' || enrollmentState === 'pending') && (
-            <Loader2 className="h-4 w-4 animate-spin text-brand-gold" aria-label="جارٍ تجهيز التسجيل" />
+            <Loader2 className="h-4 w-4 animate-spin text-brand-gold" aria-label={t('employees.enrollBusy')} />
           )}
         </div>
       </Dialog>
@@ -579,7 +589,7 @@ export default function EmployeesPage(): JSX.Element {
                 <div className="m-3 rounded-xl border border-brand-gold/30 bg-brand-gold/10 p-3 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="font-bold">
-                      تسجيل البصمة — {list.data?.find((e) => e.id === liveEnrollment.employeeId)?.full_name ?? ''}: {zkStatus(liveEnrollment.employeeId).label}
+                      {t('employees.enrollLabel')} — {list.data?.find((e) => e.id === liveEnrollment.employeeId)?.full_name ?? ''}: {zkStatus(liveEnrollment.employeeId).label}
                     </div>
                     {liveEnrollment.commandId && !isTerminalLiveStatus(liveEnrollment.status) && (
                       <Button
@@ -589,7 +599,7 @@ export default function EmployeesPage(): JSX.Element {
                         icon={checkingEnrollment ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Fingerprint className="h-3.5 w-3.5" />}
                         onClick={() => void runLiveCheck(liveEnrollment.commandId)}
                       >
-                        تحقق من التسجيل
+                        {t('employees.enrollCheck')}
                       </Button>
                     )}
                   </div>
@@ -607,7 +617,7 @@ export default function EmployeesPage(): JSX.Element {
                   {manage && <th>{t('employees.salary')}</th>}
                   <th>{t('employees.hireDate')}</th>
                   <th>{t('common.status')}</th>
-                  {manage && <th>البصمة</th>}
+                  {manage && <th>{t('employees.fingerprint')}</th>}
                   <th className="w-10"></th>
                 </tr>
               </thead>
@@ -656,13 +666,13 @@ export default function EmployeesPage(): JSX.Element {
                               }
                             },
                             {
-                              label: zkStatus(e.id).label === 'بصمة مسجلة' ? 'إعادة تسجيل البصمة' : 'تسجيل البصمة',
+                              label: zkStatus(e.id).label === t('employees.fpRegistered') ? t('employees.enrollRedo') : t('employees.enrollLabel'),
                               icon: <Fingerprint className="h-3.5 w-3.5" />,
                               disabled: zkBusy === e.id,
                               onClick: () => void runZk(e.id, 'enroll')
                             },
                             {
-                              label: 'حذف من الجهاز',
+                              label: t('employees.enrollRemove'),
                               icon: <UserRoundCheck className="h-3.5 w-3.5" />,
                               danger: true,
                               disabled: zkBusy === e.id,
@@ -707,7 +717,7 @@ export default function EmployeesPage(): JSX.Element {
                   <th>{t('employees.checkIn')}</th>
                   <th>{t('employees.checkOut')}</th>
                   <th>{t('employees.totalHours')}</th>
-                  <th>المصدر</th>
+                  <th>{t('employees.source')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -716,9 +726,9 @@ export default function EmployeesPage(): JSX.Element {
                     <td className="font-semibold">{a.employees?.full_name ?? '—'}</td>
                     <td className="text-[11px] text-txt-faint">{fmtDate(a.work_date)}</td>
                     <td className="text-xs">{fmtDateTime(a.check_in)}</td>
-                    <td className="text-xs">{a.check_out ? fmtDateTime(a.check_out) : <Badge color="#E4BE54">مفتوح</Badge>}</td>
+                    <td className="text-xs">{a.check_out ? fmtDateTime(a.check_out) : <Badge color="#E4BE54">{t('employees.openShiftBadge')}</Badge>}</td>
                     <td className="text-xs font-bold">{hours(a)}</td>
-                    <td><Badge color={a.source === 'device' ? '#3DBE7A' : '#6B7176'}>{a.source === 'device' ? 'بصمة LX15' : 'يدوي'}</Badge></td>
+                    <td><Badge color={a.source === 'device' ? '#3DBE7A' : '#6B7176'}>{a.source === 'device' ? t('employees.sourceDevice') : t('employees.sourceManual')}</Badge></td>
                   </tr>
                 ))}
                 {(history.data ?? []).length === 0 && (
@@ -764,7 +774,7 @@ export default function EmployeesPage(): JSX.Element {
           <Field label={t('employees.hireDate')}>
             <DatePicker value={form.hire_date} onChange={(iso) => setForm({ ...form, hire_date: iso })} />
           </Field>
-          <Field label="حساب الدخول المرتبط">
+          <Field label={t('employees.linkedAccount')}>
             <Select
               value={form.profile_id}
               onChange={(v) => setForm({ ...form, profile_id: v })}

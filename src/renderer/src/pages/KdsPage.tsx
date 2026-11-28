@@ -10,6 +10,7 @@ import { t } from '@/i18n'
 import { labelOf, ORDER_TYPES } from '@/lib/constants'
 import { cn } from '@/lib/cn'
 import { Badge, Button, Spinner } from '@/components/ui/primitives'
+import { ErrorBanner } from '@/components/ui/error-banner'
 import { useToast } from '@/components/ui/toast'
 import { logoDataUrl } from '@/lib/logo'
 import { AuroraField } from '@/components/layout/AuroraField'
@@ -138,7 +139,7 @@ export default function KdsPage(): JSX.Element {
             </p>
           </div>
           <Badge color="#3DBE7A" className="ms-2">
-            {orders.data?.length ?? 0} {t('common.order')}
+            {orders.error ? '—' : orders.data?.length ?? 0} {t('common.order')}
           </Badge>
         </div>
         <div className="flex items-center gap-2">
@@ -151,6 +152,8 @@ export default function KdsPage(): JSX.Element {
           </Button>
         </div>
       </header>
+
+      <ErrorBanner errors={[orders.error]} onRetry={() => void orders.reload()} />
 
       {orders.loading && !orders.data ? (
         <div className="grid flex-1 place-items-center">
@@ -232,7 +235,7 @@ export default function KdsPage(): JSX.Element {
                         size="sm"
                         className="mt-3 w-full"
                         variant={order.status === 'ready' ? 'gold' : 'ghost'}
-                        disabled={busyId === order.id}
+                        disabled={!!orders.error || busyId === order.id}
                         onClick={() => void advance(order)}
                       >
                         {busyId === order.id
@@ -247,12 +250,14 @@ export default function KdsPage(): JSX.Element {
                   )
                 })}
                 {(grouped[col.key] ?? []).length === 0 && (
-                  <div className="grid h-32 place-items-center text-center text-[11px] text-txt-faint">
-                    {col.key === 'sent_to_kitchen'
-                      ? t('kds.emptyNew')
-                      : col.key === 'preparing'
-                        ? t('kds.emptyPreparing')
-                        : t('kds.noneReady')}
+                  <div className={cn('grid h-32 place-items-center text-center text-[11px]', orders.error ? 'font-semibold text-brand-redSoft' : 'text-txt-faint')}>
+                    {orders.error
+                      ? t('common.loadFailed')
+                      : col.key === 'sent_to_kitchen'
+                        ? t('kds.emptyNew')
+                        : col.key === 'preparing'
+                          ? t('kds.emptyPreparing')
+                          : t('kds.noneReady')}
                   </div>
                 )}
               </div>

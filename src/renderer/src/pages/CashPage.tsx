@@ -282,7 +282,19 @@ export default function CashPage(): JSX.Element {
           </thead>
           <tbody>
             {(shifts.data ?? []).map((s) => (
-              <tr key={s.id} className="cursor-pointer" onClick={() => setDetailShift(s)}>
+              <tr
+                key={s.id}
+                className="cursor-pointer"
+                tabIndex={0}
+                onClick={() => setDetailShift(s)}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    setDetailShift(s)
+                  }
+                }}
+              >
                 <td className="font-semibold">{s.profiles?.full_name ?? '—'}</td>
                 <td className="text-[11px] text-txt-faint">{fmtDateTime(s.opened_at)}</td>
                 <td className="text-xs">{s.closing_balance != null ? money(s.closing_balance) : '—'}</td>

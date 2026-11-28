@@ -72,6 +72,9 @@ namespace SushiRolls.ZkTeco
         public string DeviceToken { get; private set; }
         public string Timezone { get; private set; }
         public string InteractiveUserSid { get; private set; }
+        // Exact executable path allowed to authenticate to the bridge pipe.
+        // Empty means no explicit trust has been configured yet.
+        public string ExpectedClientPath { get; private set; }
 
         /// <summary>Last unsupported-timezone warning, for surfacing in diagnostics.</summary>
         public static string LastTimezoneDiagnostic
@@ -176,7 +179,8 @@ namespace SushiRolls.ZkTeco
                     SupabaseUrl = (data.SupabaseUrl ?? "").Trim().TrimEnd('/'),
                     DeviceToken = token,
                     Timezone = NormalizeTimezone(data.Timezone),
-                    InteractiveUserSid = data.InteractiveUserSid ?? ""
+                    InteractiveUserSid = data.InteractiveUserSid ?? "",
+                    ExpectedClientPath = (data.ExpectedClientPath ?? "").Trim()
                 };
             }
             catch
@@ -185,7 +189,7 @@ namespace SushiRolls.ZkTeco
             }
         }
 
-        public static void Save(string supabaseUrl, string deviceToken, string timezone)
+        public static void Save(string supabaseUrl, string deviceToken, string timezone, string expectedClientPath = null)
         {
             if (String.IsNullOrWhiteSpace(supabaseUrl) || !supabaseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Supabase URL must use HTTPS", "supabaseUrl");
@@ -209,12 +213,18 @@ namespace SushiRolls.ZkTeco
             var previous = Load();
             var interactiveSid = previous.InteractiveUserSid;
             if (String.IsNullOrWhiteSpace(interactiveSid)) interactiveSid = WindowsIdentity.GetCurrent().User.Value;
+            // Keep an already configured executable path unless the caller
+            // explicitly replaces it; the app sends its own process.execPath.
+            var expectedPath = String.IsNullOrWhiteSpace(expectedClientPath)
+                ? previous.ExpectedClientPath
+                : expectedClientPath.Trim();
             var data = new StoredConfig
             {
                 SupabaseUrl = supabaseUrl.Trim().TrimEnd('/'),
                 ProtectedToken = Convert.ToBase64String(protectedBytes),
                 Timezone = effectiveTimezone,
-                InteractiveUserSid = interactiveSid
+                InteractiveUserSid = interactiveSid,
+                ExpectedClientPath = expectedPath
             };
             var json = new JavaScriptSerializer().Serialize(data);
             var temp = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -262,6 +272,7 @@ namespace SushiRolls.ZkTeco
             public string ProtectedToken { get; set; }
             public string Timezone { get; set; }
             public string InteractiveUserSid { get; set; }
+            public string ExpectedClientPath { get; set; }
         }
     }
 }

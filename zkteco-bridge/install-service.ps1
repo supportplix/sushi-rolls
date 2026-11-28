@@ -15,6 +15,49 @@ if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
     throw "Bridge executable not found: $exe"
 }
 
+function Invoke-Icacls([string[]]$Arguments) {
+    $output = & icacls.exe @Arguments 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $detail = ($output | ForEach-Object { $_.ToString() }) -join ' '
+        throw "icacls failed with exit code $LASTEXITCODE`: $detail"
+    }
+}
+
+function Assert-SignedBridgeBinary {
+    # This EXE runs as LocalSystem. An unsigned (or otherwise untrusted) binary
+    # would let any user who can write the install directory escalate to SYSTEM,
+    # so fail closed before touching the service at all.
+    $signature = Get-AuthenticodeSignature -LiteralPath $exe
+    $status = if ($null -eq $signature) { 'Unknown' } else { $signature.Status.ToString() }
+    if ($null -eq $signature -or $signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid) {
+        throw "Refusing to install ZkTecoBridge.exe: Authenticode status is '$status'. A signed release binary is required before it can run as LocalSystem."
+    }
+}
+
+function Protect-BridgeDirectory([string]$Directory) {
+    # Drop inherited write ACEs (e.g. from a user-writable parent), then grant
+    # non-admin users only traversal/read/execute. SIDs avoid locale issues;
+    # Administrators/SYSTEM keep full control so install/upgrade still works.
+    Invoke-Icacls @($Directory, '/inheritance:r')
+    Invoke-Icacls @($Directory, '/remove:g', '*S-1-5-32-545', '*S-1-5-11')
+    Invoke-Icacls @($Directory, '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-545:(OI)(CI)RX', '*S-1-5-11:(OI)(CI)RX')
+}
+
+function Protect-BridgeBinary {
+    $exeDirectory = Split-Path -Parent $exe
+    $installRoot = $exeDirectory
+    if ([string]::Equals([IO.Path]::GetFileName($exeDirectory), 'bin', [StringComparison]::OrdinalIgnoreCase)) {
+        $installRoot = Split-Path -Parent $exeDirectory
+    }
+    Protect-BridgeDirectory $installRoot
+    if (-not [string]::Equals($installRoot, $exeDirectory, [StringComparison]::OrdinalIgnoreCase)) {
+        Protect-BridgeDirectory $exeDirectory
+    }
+    Invoke-Icacls @($exe, '/inheritance:r')
+    Invoke-Icacls @($exe, '/remove:g', '*S-1-5-32-545', '*S-1-5-11')
+    Invoke-Icacls @($exe, '/grant:r', '*S-1-5-32-544:F', '*S-1-5-18:F', '*S-1-5-32-545:RX', '*S-1-5-11:RX')
+}
+
 function Invoke-Sc([string[]]$Arguments, [int[]]$SuccessExitCodes = @()) {
     $output = & "$env:WINDIR\System32\sc.exe" @Arguments 2>&1
     $exitCode = $LASTEXITCODE
@@ -75,6 +118,10 @@ function Stop-BridgeService {
 
 switch ($Action) {
     'install' {
+        # Fail closed before create/config: only a signed binary may become a
+        # LocalSystem service, and its install tree must not be user-writable.
+        Assert-SignedBridgeBinary
+        Protect-BridgeBinary
         $binPath = '\"' + $exe + '\" --service'
         if ((Get-ServiceState) -eq 'absent') {
             Invoke-ScLine ('sc.exe create ' + $serviceName + ' binPath= "' + $binPath + '" start= auto DisplayName= SUSHI ROLLS ZKTeco LX15 Attendance')

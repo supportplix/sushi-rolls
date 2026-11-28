@@ -6,6 +6,7 @@ import { api } from '@/lib/ipc'
 import { useAsync } from '@/lib/hooks'
 import { Badge, Button, Field, PageLoader, SectionCard, Select } from '@/components/ui/primitives'
 import { useToast } from '@/components/ui/toast'
+import { t } from '@/i18n'
 import {
   createOrRotateDevice,
   listDevices,
@@ -76,7 +77,7 @@ export default function ZKTecoSettingsCard(): JSX.Element {
     setBusy(name)
     try {
       await action()
-      toast.success('تم الحفظ')
+      toast.success(t('zk.saved'))
     } catch (error) {
       toast.error(humanError(error))
     } finally {
@@ -95,10 +96,10 @@ export default function ZKTecoSettingsCard(): JSX.Element {
   if (!canManageDevice) return <></>
 
   return (
-    <SectionCard title="جهاز البصمة ZKTeco LX15">
+    <SectionCard title={t('zk.title')}>
       {devices.error && (
-        <div className="mb-4 rounded-xl border border-brand-redSoft/30 bg-brand-redSoft/10 p-3 text-[11px] text-brand-redSoft">
-          تعذر تحميل إعدادات الجهاز: {humanError(devices.error)}
+        <div className="mb-4 rounded-xl border border-brand-redSoft/30 bg-brand-redSoft/10 p-3 text-[11px] text-brand-redSoft" role="alert">
+          {t('zk.loadFailed', { message: humanError(devices.error) })}
         </div>
       )}
       <div className="grid gap-4 lg:grid-cols-2">
@@ -106,24 +107,24 @@ export default function ZKTecoSettingsCard(): JSX.Element {
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-sm font-bold">
               <Usb className="h-4 w-4 text-brand-gold" />
-              حالة الجهاز
+              {t('zk.deviceState')}
             </div>
             <Badge color={status.state === 'connected' ? '#3DBE7A' : '#E4BE54'}>
-              {status.state === 'connected' ? 'متصل' : status.state}
+              {status.state === 'connected' ? t('zk.connected') : status.state}
             </Badge>
           </div>
           <div className="grid grid-cols-2 gap-2 text-[11px] text-txt-dim">
-            <div>الاسم: {status.deviceName ?? '—'}</div>
+            <div>{t('zk.name')} {status.deviceName ?? '—'}</div>
             <div>Serial: {status.serialNumber ?? '—'}</div>
             <div>Firmware: {status.firmware ?? '—'}</div>
-            <div>النقل: {status.transport ?? '—'}</div>
-            <div>آخر اتصال: {status.lastSeenAt ? new Date(status.lastSeenAt).toLocaleString('ar-EG') : '—'}</div>
-            <div>آخر مزامنة: {status.lastSyncAt ? new Date(status.lastSyncAt).toLocaleString('ar-EG') : '—'}</div>
-            <div>أحداث مؤجلة: {status.pendingOutbox}</div>
-            <div>فرق الساعة: {device?.clock_drift_seconds ?? '—'} ث</div>
-            <div>مستخدمو الجهاز: {status.users ?? '—'}</div>
-            <div>بصمات مسجلة: {status.fingerprints ?? '—'}</div>
-            <div>سجلات الحضور: {status.records ?? '—'}</div>
+            <div>{t('zk.transport')} {status.transport ?? '—'}</div>
+            <div>{t('zk.lastSeen')} {status.lastSeenAt ? new Date(status.lastSeenAt).toLocaleString('ar-EG') : '—'}</div>
+            <div>{t('zk.lastSync')} {status.lastSyncAt ? new Date(status.lastSyncAt).toLocaleString('ar-EG') : '—'}</div>
+            <div>{t('zk.pending')} {status.pendingOutbox}</div>
+            <div>{t('zk.drift')} {device?.clock_drift_seconds ?? '—'} {t('zk.seconds')}</div>
+            <div>{t('zk.users')} {status.users ?? '—'}</div>
+            <div>{t('zk.fingerprints')} {status.fingerprints ?? '—'}</div>
+            <div>{t('zk.records')} {status.records ?? '—'}</div>
           </div>
           {status.message && <div className="text-[11px] text-brand-redSoft">{status.message}</div>}
           <Button
@@ -132,34 +133,34 @@ export default function ZKTecoSettingsCard(): JSX.Element {
             icon={<RefreshCw className="h-3.5 w-3.5" />}
             onClick={() => void run('health', async () => setStatus(await api.zkteco.health()))}
           >
-            إعادة فحص
+            {t('zk.recheck')}
           </Button>
         </div>
 
         <div className="space-y-3">
-          <Field label="سياسة الحضور">
+          <Field label={t('zk.attendancePolicy')}>
             <Select
               value={mode}
               onChange={setMode}
               options={[
-                { value: 'alternating', ar: 'تلقائي: أول بصمة حضور والثانية انصراف' },
-                { value: 'device_state', ar: 'الموظف يختار الحالة من الجهاز' },
-                { value: 'raw_only', ar: 'تسجيل خام للمدير' }
+                { value: 'alternating', ar: t('zk.mode.alternating') },
+                { value: 'device_state', ar: t('zk.mode.deviceState') },
+                { value: 'raw_only', ar: t('zk.mode.rawOnly') }
               ]}
             />
           </Field>
-          <Field label="وضع التشغيل">
+          <Field label={t('zk.backgroundMode')}>
             <Select
               value={background}
               onChange={setBackground}
               options={[
-                { value: 'app_only', ar: 'مع فتح SUSHI ROLLS فقط' },
-                { value: 'logon_agent', ar: 'خلفية بعد دخول Windows' },
-                { value: 'windows_service', ar: 'خدمة Windows قبل الدخول' }
+                { value: 'app_only', ar: t('zk.background.appOnly') },
+                { value: 'logon_agent', ar: t('zk.background.logonAgent') },
+                { value: 'windows_service', ar: t('zk.background.windowsService') }
               ]}
             />
           </Field>
-          <Field label="المنطقة الزمنية">
+          <Field label={t('zk.timezone')}>
             <Select
               value={timezone}
               onChange={setTimezone}
@@ -180,7 +181,7 @@ export default function ZKTecoSettingsCard(): JSX.Element {
               await devices.reload()
             })}
           >
-            حفظ الإعدادات
+            {t('zk.saveSettings')}
           </Button>
         </div>
       </div>
@@ -195,7 +196,7 @@ export default function ZKTecoSettingsCard(): JSX.Element {
             await devices.reload()
           })}
         >
-          {device?.device_token_hash ? 'تدوير توكن الجهاز' : 'ربط الجهاز وتوليد توكن'}
+          {device?.device_token_hash ? t('zk.rotateToken') : t('zk.bindToken')}
         </Button>
         <Button
           variant="danger"
@@ -207,16 +208,16 @@ export default function ZKTecoSettingsCard(): JSX.Element {
             await devices.reload()
           })}
         >
-          إلغاء التوكن
+          {t('zk.revokeToken')}
         </Button>
         <Button variant="ghost" icon={<Power className="h-4 w-4" />} disabled={busy !== null} onClick={() => void run('service-install', () => service('install'))}>
-          تثبيت الخدمة
+          {t('zk.serviceInstall')}
         </Button>
-        <Button variant="ghost" disabled={busy !== null} onClick={() => void run('agent-install', () => service('agent-install'))}>تشغيل خلفية بعد الدخول</Button>
-        <Button variant="ghost" disabled={busy !== null} onClick={() => void run('agent-remove', () => service('agent-remove'))}>إيقاف خلفية الدخول</Button>
-        <Button variant="ghost" disabled={busy !== null} onClick={() => void run('service-start', () => service('start'))}>تشغيل الخدمة</Button>
-        <Button variant="ghost" disabled={busy !== null} onClick={() => void run('service-stop', () => service('stop'))}>إيقاف الخدمة</Button>
-        <Button variant="ghost" disabled={busy !== null} onClick={() => void run('service-remove', () => service('remove'))}>حذف الخدمة</Button>
+        <Button variant="ghost" disabled={busy !== null} onClick={() => void run('agent-install', () => service('agent-install'))}>{t('zk.agentInstall')}</Button>
+        <Button variant="ghost" disabled={busy !== null} onClick={() => void run('agent-remove', () => service('agent-remove'))}>{t('zk.agentRemove')}</Button>
+        <Button variant="ghost" disabled={busy !== null} onClick={() => void run('service-start', () => service('start'))}>{t('zk.serviceStart')}</Button>
+        <Button variant="ghost" disabled={busy !== null} onClick={() => void run('service-stop', () => service('stop'))}>{t('zk.serviceStop')}</Button>
+        <Button variant="ghost" disabled={busy !== null} onClick={() => void run('service-remove', () => service('remove'))}>{t('zk.serviceRemove')}</Button>
       </div>
       {devices.loading && !devices.data && <PageLoader />}
     </SectionCard>

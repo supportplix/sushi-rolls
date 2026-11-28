@@ -34,6 +34,8 @@ namespace SushiRolls.ZkTeco
                 var pending = outbox.ReadPending();
                 if (pending.Count == 0)
                 {
+                    // Compact is a no-op (no file rewrite) when nothing was
+                    // synced since the last pass; it only prunes stale entries.
                     outbox.Compact();
                     return;
                 }
@@ -72,6 +74,8 @@ namespace SushiRolls.ZkTeco
                 if (!response.ContainsKey("ok") || !Convert.ToBoolean(response["ok"], CultureInfo.InvariantCulture))
                     throw new InvalidOperationException("device-sync rejected attendance events");
                 outbox.MarkSyncedRange(pending.Take(count).Select(e => e.EventId));
+                // One prune per batch; with no synced entries left this is a
+                // no-op instead of another full outbox rewrite every 5 seconds.
                 outbox.Compact();
             }
         }

@@ -453,7 +453,7 @@ export default function MenuPage(): JSX.Element {
         <SectionCard bodyClassName="p-0">
           <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
             <SearchInput value={search} onChange={setSearch} placeholder={t('menu.search')} className="w-72 max-w-full" />
-            <span className="text-[11px] text-txt-faint">{num(filtered.length, 0)} صنف</span>
+            <span className="text-[11px] text-txt-faint">{num(filtered.length, 0)} {t('menu.itemCount')}</span>
           </div>
           {prods.loading ? (
             <PageLoader />
@@ -549,7 +549,7 @@ export default function MenuPage(): JSX.Element {
               <tr>
                 <th>{t('menu.categoryName')}</th>
                 <th>{t('common.status')}</th>
-                <th>الترتيب</th>
+                <th>{t('menu.orderColumn')}</th>
                 <th className="w-10"></th>
               </tr>
             </thead>
@@ -756,7 +756,7 @@ export default function MenuPage(): JSX.Element {
                   </button>
                 </div>
               ))}
-              {form.variants.length === 0 && <p className="text-[11px] text-txt-faint">بدون أحجام — سعر واحد.</p>}
+              {form.variants.length === 0 && <p className="text-[11px] text-txt-faint">{t('menu.noVariants')}</p>}
             </div>
           </div>
 
@@ -765,7 +765,7 @@ export default function MenuPage(): JSX.Element {
               <div className="mb-1 flex items-center justify-between">
                 <span className="label mb-0">{t('menu.recipe')}</span>
                 <Button size="sm" variant="ghost" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setForm({ ...form, recipe: [...form.recipe, { ingredient_id: '', quantity: '' }] })}>
-                  {t('menu.addIngredientRow') ?? 'إضافة مكون'}
+                  {t('menu.addIngredientRow')}
                 </Button>
               </div>
               <p className="mb-2 text-[10.5px] text-txt-faint">{t('menu.recipeHint')}</p>
@@ -804,7 +804,7 @@ export default function MenuPage(): JSX.Element {
                     </button>
                   </div>
                 ))}
-                {form.recipe.length === 0 && <p className="text-[11px] text-txt-faint">مفيش وصفة — المخزون مش هيتخصم تلقائي للصنف ده.</p>}
+                {form.recipe.length === 0 && <p className="text-[11px] text-txt-faint">{t('menu.noRecipe')}</p>}
               </div>
             </div>
           )}
@@ -847,7 +847,7 @@ export default function MenuPage(): JSX.Element {
           <Field label={t('menu.extraPrice')}>
             <input className="input" inputMode="decimal" value={extraForm.price} placeholder="0" onChange={(e) => setExtraForm({ ...extraForm, price: e.target.value })} />
           </Field>
-          <Field label={t('menu.ingredient')} hint="لو الإضافة بتستهلك من مكون، اربطها هنا">
+          <Field label={t('menu.ingredient')} hint={t('menu.extraIngredientHint')}>
             <Select
               value={extraForm.ingredient_id}
               onChange={(v) => setExtraForm({ ...extraForm, ingredient_id: v })}
@@ -884,7 +884,7 @@ export default function MenuPage(): JSX.Element {
         open={!!deleteTarget}
         onClose={() => setDeleteTarget(null)}
         title={t('common.delete')}
-        message={`${t('common.delete')} "${deleteTarget?.name ?? ''}" نهائي؟`}
+        message={t('menu.deleteConfirmFull', { name: deleteTarget?.name ?? '' })}
         confirmLabel={t('common.delete')}
         onConfirm={() => void removeItem()}
       />

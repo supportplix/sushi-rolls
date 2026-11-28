@@ -37,6 +37,9 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: Coverage gate
+        run: npm run test:coverage
+
       - name: Build application (including ZKTeco bridge)
         run: npm run build
 

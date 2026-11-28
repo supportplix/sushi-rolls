@@ -65,24 +65,53 @@ export function parseNum(value: string): number {
 
 const locale = (lang: Lang): string => (lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB')
 
+const DATE_OPTIONS: Intl.DateTimeFormatOptions = {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric'
+}
+const TIME_OPTIONS: Intl.DateTimeFormatOptions = {
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: true
+}
+
+/**
+ * `Intl.DateTimeFormat` construction is comparatively expensive and tables can
+ * format thousands of cells. Formatters are immutable, so share one per
+ * locale + options pair. Option keys are sorted so equivalent objects in a
+ * different insertion order reuse the same instance.
+ */
+const formatterCache = new Map<string, Intl.DateTimeFormat>()
+
+function formatterKey(lang: Lang, options: Intl.DateTimeFormatOptions): string {
+  const optionsKey = Object.keys(options)
+    .sort()
+    .map((key) => `${key}:${String(options[key as keyof Intl.DateTimeFormatOptions])}`)
+    .join('|')
+  return `${locale(lang)}||${optionsKey}`
+}
+
+function cachedFormatter(lang: Lang, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = formatterKey(lang, options)
+  let formatter = formatterCache.get(key)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale(lang), options)
+    formatterCache.set(key, formatter)
+  }
+  return formatter
+}
+
 export function fmtDate(d: string | Date, lang: Lang = 'ar'): string {
   const date = typeof d === 'string' ? new Date(d) : d
   if (Number.isNaN(date.getTime())) return '—'
-  return new Intl.DateTimeFormat(locale(lang), {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric'
-  }).format(date)
+  return cachedFormatter(lang, DATE_OPTIONS).format(date)
 }
 
 export function fmtTime(d: string | Date, lang: Lang = 'ar'): string {
   const date = typeof d === 'string' ? new Date(d) : d
   if (Number.isNaN(date.getTime())) return '—'
-  return new Intl.DateTimeFormat(locale(lang), {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true
-  }).format(date)
+  return cachedFormatter(lang, TIME_OPTIONS).format(date)
 }
 
 export function fmtDateTime(d: string | Date, lang: Lang = 'ar'): string {

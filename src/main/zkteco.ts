@@ -438,7 +438,16 @@ export class ZkTecoBridgeManager {
   async configure(supabaseUrl: string, deviceToken: string, timezone: string): Promise<ZkTecoServiceResult> {
     try {
       const proof = await this.privilegedProof()
-      await this.request('configure', { supabaseUrl, deviceToken, timezone, challenge: proof.challenge, proof: proof.proof })
+      await this.request('configure', {
+        supabaseUrl,
+        deviceToken,
+        timezone,
+        // Pin the bridge auth to this exact executable instead of relying on
+        // the "any electron.exe in the tree" fallback.
+        expectedClientPath: process.execPath,
+        challenge: proof.challenge,
+        proof: proof.proof
+      })
       return { ok: true }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : 'ZKTeco configuration failed' }

@@ -26,6 +26,7 @@ import {
   Skeleton,
   StatCard
 } from '@/components/ui/primitives'
+import { ErrorBanner } from '@/components/ui/error-banner'
 
 interface DashboardMini {
   sales: number
@@ -128,6 +129,14 @@ export default function LivePage(): JSX.Element {
         }
       />
 
+      <ErrorBanner
+        errors={[dash.error, live.error]}
+        onRetry={() => {
+          void dash.reload()
+          void live.reload()
+        }}
+      />
+
       {!dash.data && dash.loading ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
@@ -138,26 +147,26 @@ export default function LivePage(): JSX.Element {
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
             label={t('dashboard.sales')}
-            value={money(dash.data?.sales)}
+            value={dash.error ? '—' : money(dash.data?.sales)}
             icon={<ShoppingBag className="h-5 w-5" />}
             accent="red"
           />
           <StatCard
             label={t('dashboard.orders')}
-            value={num(dash.data?.orders_count, 0)}
+            value={dash.error ? '—' : num(dash.data?.orders_count, 0)}
             icon={<Activity className="h-5 w-5" />}
             accent="gold"
           />
           <StatCard
             label={t('live.inKitchen')}
-            value={num(live.data?.kitchen.length ?? 0, 0)}
+            value={live.error ? '—' : num(live.data?.kitchen.length ?? 0, 0)}
             icon={<ChefHat className="h-5 w-5" />}
             accent="gold"
             hint={oldestElapsed ? `${t('live.oldest')}: ${oldestElapsed.text}` : undefined}
           />
           <StatCard
             label={t('live.tablesBusy')}
-            value={`${num(occupied, 0)} من ${num(live.data?.tables.length ?? 0, 0)}`}
+            value={live.error ? '—' : `${num(occupied, 0)} من ${num(live.data?.tables.length ?? 0, 0)}`}
             icon={<Radio className="h-5 w-5" />}
             accent="green"
           />
@@ -172,7 +181,9 @@ export default function LivePage(): JSX.Element {
           </h2>
           <span className="text-[10.5px] font-semibold text-txt-faint">{conveyor.length} طلب</span>
         </header>
-        {conveyor.length === 0 ? (
+        {live.error ? (
+          <div className="grid h-20 place-items-center text-[11px] font-semibold text-brand-redSoft">{t('common.loadFailed')}</div>
+        ) : conveyor.length === 0 ? (
           <div className="grid h-20 place-items-center text-[11px] text-txt-faint">{t('live.noOrders')}</div>
         ) : (
           <div className={cn('relative overflow-hidden py-3', conveyor.length >= 4 && 'belt-marquee')}>
@@ -216,6 +227,8 @@ export default function LivePage(): JSX.Element {
                 <Skeleton key={i} className="h-12" />
               ))}
             </div>
+          ) : live.error ? (
+            <div className="grid h-20 place-items-center text-[11px] font-semibold text-brand-redSoft">{t('common.loadFailed')}</div>
           ) : (live.data?.orders.length ?? 0) === 0 ? (
             <EmptyState title={t('live.noOrders')} icon={<ShoppingBag className="h-6 w-6" />} />
           ) : (
@@ -251,7 +264,9 @@ export default function LivePage(): JSX.Element {
         </SectionCard>
 
         <SectionCard title={t('dashboard.best')} bodyClassName="px-1 py-1">
-          {(dash.data?.best_products ?? []).length === 0 ? (
+          {dash.error ? (
+            <div className="grid h-20 place-items-center text-[11px] font-semibold text-brand-redSoft">{t('common.loadFailed')}</div>
+          ) : (dash.data?.best_products ?? []).length === 0 ? (
             <div className="grid h-20 place-items-center text-[11px] text-txt-faint">{t('common.empty')}</div>
           ) : (
             <ul className="divide-y divide-white/[0.045]">
@@ -284,7 +299,7 @@ export default function LivePage(): JSX.Element {
                   {row.icon}
                   {labelOf(ORDER_STATUS, row.key, 'ar')}
                 </span>
-                <span className="text-lg font-black tabular-nums">{kitchenCounts[row.key]}</span>
+                <span className="text-lg font-black tabular-nums">{live.error ? '—' : kitchenCounts[row.key]}</span>
               </div>
             ))}
             {oldest && (
@@ -315,7 +330,9 @@ export default function LivePage(): JSX.Element {
           </SectionCard>
 
           <SectionCard title={t('live.stock')} bodyClassName="p-3">
-            {(dash.data?.low_stock ?? []).length === 0 ? (
+            {dash.error ? (
+              <div className="py-2 text-[11px] font-semibold text-brand-redSoft">{t('common.loadFailed')}</div>
+            ) : (dash.data?.low_stock ?? []).length === 0 ? (
               <div className="flex items-center gap-2 py-2 text-[11px] font-semibold text-emerald-400">
                 <ShieldCheck className="h-4 w-4" />
                 {t('live.stockOk')}

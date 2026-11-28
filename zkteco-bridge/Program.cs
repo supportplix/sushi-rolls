@@ -23,7 +23,7 @@ namespace SushiRolls.ZkTeco
 
         // Serializes every GetStatus→mutate→UpdateStatus sequence. The lock inside
         // BridgePipeServer only protects the whole-object swap, so without this
-        // gate the 5s heartbeat can snapshot status before an enrollment update
+        // gate the 5s sync loop can snapshot status before an enrollment update
         // and write after it, reverting live enrollment progress.
         private static readonly object StatusGate = new object();
 
@@ -124,6 +124,7 @@ namespace SushiRolls.ZkTeco
             Run("enrollment-worker", TestEnrollmentWorker);
             Run("attendance-poller", TestAttendancePoller);
             Run("supabase-tls", TestSupabaseTls);
+            Run("process-self-test", TestProcessSelfTest);
             if (exitCode == 0)
             {
                 lock (ConsoleLock) Console.WriteLine(SelfTestMarker);
@@ -207,13 +208,17 @@ namespace SushiRolls.ZkTeco
             try
             {
                 Directory.CreateDirectory(directory);
-                File.WriteAllText(Path.Combine(directory, "events.json.stale.tmp"), "stale", new UTF8Encoding(false));
+                var staleTemp = Path.Combine(directory, "events.json.stale.tmp");
+                File.WriteAllText(staleTemp, "stale", new UTF8Encoding(false));
+                // Cleanup must not delete a temp file another bridge instance is
+                // still writing, so only entries older than 10 minutes qualify.
+                File.SetLastWriteTimeUtc(staleTemp, DateTime.UtcNow.AddMinutes(-11));
                 File.WriteAllText(path, "[]", new UTF8Encoding(false));
                 var sample = Sample("1001", 0);
                 OutboxEntry added;
                 using (var outbox = new Outbox(path))
                 {
-                    Require(!File.Exists(Path.Combine(directory, "events.json.stale.tmp")), "stale temporary file was not removed");
+                    Require(!File.Exists(staleTemp), "stale temporary file was not removed");
                     added = outbox.Append(sample, "LX15-A");
                     Require(outbox.FilePath == Path.GetFullPath(path), "outbox path mismatch: " + outbox.FilePath);
                     var rawJson = File.ReadAllText(outbox.FilePath);
@@ -393,8 +398,14 @@ namespace SushiRolls.ZkTeco
             Require(File.Exists(assembly), "bridge assembly path is missing");
             var executablePath = Path.Combine(Path.GetDirectoryName(assembly), "ZkTecoBridge.exe");
             Require(File.Exists(executablePath), "bridge executable is missing");
-            Require(!String.Equals(assembly, executablePath, StringComparison.OrdinalIgnoreCase) || Environment.GetCommandLineArgs().Length > 1,
-                "process self-test must run in a child process");
+            var commandLine = Environment.GetCommandLineArgs();
+            var isChild = commandLine.Length > 2 &&
+                String.Equals(commandLine[1], "--self-test", StringComparison.Ordinal) &&
+                String.Equals(commandLine[2], "--process-child", StringComparison.Ordinal);
+            // The child runs the same self-test list. Stop it here: without this
+            // guard it would spawn a grandchild forever and never return an exit
+            // code for the parent to verify.
+            if (isChild) return;
             var start = new ProcessStartInfo(executablePath, "--self-test --process-child")
             {
                 UseShellExecute = false,
@@ -402,16 +413,6 @@ namespace SushiRolls.ZkTeco
                 RedirectStandardError = true,
                 CreateNoWindow = true
             };
-            if (Environment.GetCommandLineArgs().Length == 2 && Environment.GetCommandLineArgs()[1] == "--process-child")
-            {
-                start = new ProcessStartInfo("cmd.exe", "/c \"\"" + executablePath + "\" --self-test --process-child\"")
-                {
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    CreateNoWindow = true
-                };
-            }
             using (var process = Process.Start(start))
             {
                 var stdout = process.StandardOutput.ReadToEnd();
@@ -991,6 +992,10 @@ namespace SushiRolls.ZkTeco
                 string lastSyncAt = null;
                 DeviceInfo info = null;
                 var infoReadAt = DateTime.MinValue;
+                // The HTTP heartbeat was previously sent on every 5s loop tick
+                // (~17k requests/day/device). Liveness and command polling stay
+                // at 5s; only the server heartbeat is throttled to 60s.
+                var nextHeartbeatAt = DateTime.MinValue;
                 server.EnrollHandler = delegate(string deviceUserId, string name, int timeoutSeconds)
                 {
                     return EnqueueDirectEnrollment(server, device, deviceUserId, name, timeoutSeconds);
@@ -1043,7 +1048,11 @@ namespace SushiRolls.ZkTeco
                         {
                             try
                             {
-                                sync.HeartbeatAsync(config, Stop.Token).GetAwaiter().GetResult();
+                                if (DateTime.UtcNow >= nextHeartbeatAt)
+                                {
+                                    sync.HeartbeatAsync(config, Stop.Token).GetAwaiter().GetResult();
+                                    nextHeartbeatAt = DateTime.UtcNow.AddSeconds(60);
+                                }
                                 sync.PushPendingAsync(outbox, config, Stop.Token).GetAwaiter().GetResult();
                                 // Enrollment owns the terminal while a finger is being
                                 // registered; pulling commands here used to race a second

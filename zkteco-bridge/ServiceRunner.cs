@@ -12,6 +12,10 @@ namespace SushiRolls.ZkTeco
         private static readonly string LogPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "SUSHI ROLLS", "zkteco", "service.log");
+        // Keep service.log plus two archives (service.1.log / service.2.log).
+        private const long MaxLogBytes = 5L * 1024 * 1024;
+        private const int MaxArchivedLogs = 2;
+        private static readonly object LogLock = new object();
 
         private Task worker;
 
@@ -77,13 +81,38 @@ namespace SushiRolls.ZkTeco
         }
         private static void Log(string message)
         {
-            try
+            lock (LogLock)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(LogPath));
-                File.AppendAllText(LogPath, DateTime.UtcNow.ToString("o") + " " + message + Environment.NewLine);
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(LogPath));
+                    var line = DateTime.UtcNow.ToString("o") + " " + message + Environment.NewLine;
+                    if (File.Exists(LogPath) && new FileInfo(LogPath).Length + Encoding.UTF8.GetByteCount(line) > MaxLogBytes)
+                        RotateLog();
+                    File.AppendAllText(LogPath, line);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+        }
+
+        private static string ArchivePath(int index)
+        {
+            return Path.ChangeExtension(LogPath, null) + "." + index + ".log";
+        }
+
+        private static void RotateLog()
+        {
+            // Oldest first: service.1.log -> service.2.log, then the live log
+            // becomes service.1.log. The format of each line is unchanged.
+            for (var i = MaxArchivedLogs; i >= 1; i--)
+            {
+                var source = i == 1 ? LogPath : ArchivePath(i - 1);
+                if (!File.Exists(source)) continue;
+                var target = ArchivePath(i);
+                if (File.Exists(target)) File.Delete(target);
+                File.Move(source, target);
+            }
         }
 
         public static void Run()

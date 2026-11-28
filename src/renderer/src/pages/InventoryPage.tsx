@@ -56,7 +56,7 @@ const emptyForm: IngredientForm = {
   name_ar: '',
   sku: '',
   category: '',
-  unit: 'كجم',
+  unit: t('inventory.defaultUnit'),
   min_stock: '',
   purchase_cost: '',
   supplier_id: '',
@@ -140,7 +140,7 @@ export default function InventoryPage(): JSX.Element {
         name_ar: form.name_ar.trim(),
         sku: form.sku.trim() || null,
         category: form.category.trim() || null,
-        unit: form.unit.trim() || 'كجم',
+        unit: form.unit.trim() || t('inventory.defaultUnit'),
         min_stock: parseNum(form.min_stock),
         purchase_cost: parseNum(form.purchase_cost),
         supplier_id: form.supplier_id || null,
@@ -161,7 +161,7 @@ export default function InventoryPage(): JSX.Element {
             p_ingredient: id,
             p_delta: initial,
             p_type: 'in',
-            p_note: 'رصيد افتتاحي',
+            p_note: t('inventory.openingBalance'),
             p_unit_cost: parseNum(form.purchase_cost) || null
           })
           if (adjErr) throw adjErr
@@ -258,7 +258,7 @@ export default function InventoryPage(): JSX.Element {
         <SectionCard bodyClassName="p-0">
           <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
             <SearchInput value={search} onChange={setSearch} placeholder={t('inventory.search')} className="w-72 max-w-full" />
-            <span className="text-[11px] text-txt-faint">{num(filtered.length, 0)} مكون</span>
+            <span className="text-[11px] text-txt-faint">{num(filtered.length, 0)} {t('inventory.itemCount')}</span>
           </div>
           {list.loading && !list.data ? (
             <PageLoader />
@@ -450,7 +450,7 @@ export default function InventoryPage(): JSX.Element {
             <input className="input" inputMode="decimal" value={form.purchase_cost} onChange={(e) => setForm({ ...form, purchase_cost: e.target.value })} placeholder="0" />
           </Field>
           {!form.id && (
-            <Field label="رصيد افتتاحي">
+            <Field label={t('inventory.openingBalance')}>
               <input className="input" inputMode="decimal" value={form.initial_qty} onChange={(e) => setForm({ ...form, initial_qty: e.target.value })} placeholder="0" />
             </Field>
           )}
@@ -495,7 +495,7 @@ export default function InventoryPage(): JSX.Element {
           </Field>
           <Field
             label={t('inventory.adjustQty')}
-            hint={adjType === 'adjustment' ? 'موجب لزيادة الرصيد، سالب لنقصه' : undefined}
+            hint={adjType === 'adjustment' ? t('inventory.adjustHint') : undefined}
           >
             <input className="input" inputMode="decimal" value={adjQty} onChange={(e) => setAdjQty(e.target.value)} placeholder="0" autoFocus />
           </Field>

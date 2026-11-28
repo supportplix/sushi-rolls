@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/cn'
@@ -12,7 +12,8 @@ export function Dialog({
   subtitle,
   children,
   footer,
-  size = 'md'
+  size = 'md',
+  loading = false
 }: {
   open: boolean
   onClose: () => void
@@ -21,15 +22,76 @@ export function Dialog({
   children: ReactNode
   footer?: ReactNode
   size?: 'sm' | 'md' | 'lg' | 'xl' | 'full'
+  loading?: boolean
 }): JSX.Element | null {
+  const panelRef = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+  // Refs keep the focus effect stable across re-renders (and across a loading
+  // flip) while always calling the latest close handler.
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  const loadingRef = useRef(loading)
+  loadingRef.current = loading
+  const requestClose = (): void => {
+    if (!loadingRef.current) onCloseRef.current()
+  }
+
   useEffect(() => {
     if (!open) return
+    const panel = panelRef.current
+    const previous = document.activeElement as HTMLElement | null
+    const focusable = (): HTMLElement[] =>
+      panel
+        ? Array.from(
+            panel.querySelectorAll<HTMLElement>(
+              'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+            )
+          ).filter((el) => el.getAttribute('aria-hidden') !== 'true' && el.hasAttribute('hidden') === false)
+        : []
+    const raf = requestAnimationFrame(() => {
+      ;(focusable()[0] ?? panel)?.focus()
+    })
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onClose()
+      // Several dialogs can be mounted at once (detail + pay/confirm); only the
+      // one holding focus may trap keys or close, so stacked dialogs stay sane.
+      if (panel && !panel.contains(document.activeElement) && document.activeElement !== panel) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        requestClose()
+        return
+      }
+      if (e.key !== 'Tab') return
+      const nodes = focusable()
+      const first = nodes[0]
+      const last = nodes[nodes.length - 1]
+      if (!first || !last) {
+        e.preventDefault()
+        panel?.focus()
+        return
+      }
+      const active = document.activeElement
+      if (e.shiftKey && (active === first || !panel?.contains(active))) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && (active === last || !panel?.contains(active))) {
+        e.preventDefault()
+        first.focus()
+      }
     }
     document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+    return () => {
+      cancelAnimationFrame(raf)
+      document.removeEventListener('keydown', onKey)
+      previous?.focus?.()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  useEffect(() => {
+    if (open && loading && panelRef.current && !panelRef.current.contains(document.activeElement)) {
+      panelRef.current.focus()
+    }
+  }, [open, loading])
 
   if (!open) return null
 
@@ -48,12 +110,15 @@ export function Dialog({
     <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
       <div
         className="absolute inset-0 bg-black/60 backdrop-blur-md"
-        onClick={onClose}
+        onClick={requestClose}
         aria-hidden
       />
       <div
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
         className={cn(
           'relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-[28px] border border-white/[0.08] bg-[#0C0D10]/[0.92] shadow-card backdrop-blur-2xl animate-pop',
           width
@@ -61,12 +126,13 @@ export function Dialog({
       >
         <header className="flex items-start justify-between gap-4 border-b border-white/[0.06] px-5 py-4">
           <div>
-            <h2 className="text-base font-bold tracking-tight">{title}</h2>
+            <h2 id={titleId} className="text-base font-bold tracking-tight">{title}</h2>
             {subtitle && <p className="mt-0.5 text-xs text-txt-faint">{subtitle}</p>}
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
+            disabled={loading}
             aria-label={t('common.close')}
             className="grid h-8 w-8 place-items-center rounded-lg text-txt-dim transition hover:bg-white/[0.07] hover:text-txt"
           >
@@ -106,6 +172,7 @@ export function ConfirmDialog({
       onClose={onClose}
       title={title}
       size="sm"
+      loading={loading}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={loading}>
