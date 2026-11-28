@@ -57,6 +57,20 @@ describe('release gate invariants', () => {
     expect(yml).toContain('CSC_KEY_PASSWORD secret is required')
   })
 
+  it('never lets the CI verification build attempt a publish', () => {
+    const yml = read('.github/workflows/release.yml')
+    expect(yml).toContain('npx electron-builder --win nsis --dir --publish never')
+  })
+
+  it('keeps auto-update working for unsigned builds when no certificate is configured', () => {
+    const yml = read('.github/workflows/release.yml')
+    const afterPack = read('build/afterPack.js')
+    const builder = read('electron-builder.yml')
+    expect(yml).toContain('SUSHI_UNSIGNED_RELEASE')
+    expect(afterPack).toContain("process.env.SUSHI_UNSIGNED_RELEASE === 'true'")
+    expect(builder).toContain('releaseType: release')
+  })
+
   it('does not allow inline scripts in the renderer CSP', () => {
     const html = read('src/renderer/index.html')
     const csp = html.match(/content="([^"]+)"/)?.[1] ?? ''

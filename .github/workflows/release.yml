@@ -46,7 +46,9 @@ jobs:
       - name: Verify update manifest publisher verification
         shell: pwsh
         run: |
-          npx electron-builder --win nsis --dir
+          # --publish never: CI has no GH_TOKEN here; a tag push otherwise makes
+          # electron-builder try to upload artifacts and fail the whole job.
+          npx electron-builder --win nsis --dir --publish never
           $manifest = Get-Content dist/win-unpacked/resources/app-update.yml -Raw
           if ($manifest -notmatch '(?m)^publisherName\s*:') {
             throw 'app-update.yml has no publisherName: auto-update verification would be disabled.'
@@ -67,7 +69,7 @@ jobs:
         run: deno test --allow-all --node-modules-dir=none supabase/functions/device-sync/device-sync.test.ts
 
   release:
-    name: Publish signed Windows release
+    name: Publish Windows release (signed when configured)
     needs: ci
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
@@ -93,25 +95,32 @@ jobs:
           $pkgVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
           if ($tagVersion -ne $pkgVersion) { throw "Tag v$tagVersion does not match package.json version $pkgVersion" }
 
-      - name: Require signing material
+      - name: Resolve signing mode
+        id: signing
         shell: pwsh
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:CSC_LINK)) {
-            throw 'CSC_LINK secret is required: unsigned releases are not allowed.'
-          }
-          if ([string]::IsNullOrWhiteSpace($env:CSC_KEY_PASSWORD)) {
-            throw 'CSC_KEY_PASSWORD secret is required: a signed release needs the certificate password.'
+            Write-Warning 'CSC_LINK is not configured: publishing an UNSIGNED release so auto-update keeps working. Add the signing secrets to enable publisher verification.'
+            'signed=false' >> $env:GITHUB_OUTPUT
+          } else {
+            if ([string]::IsNullOrWhiteSpace($env:CSC_KEY_PASSWORD)) {
+              throw 'CSC_KEY_PASSWORD secret is required whenever CSC_LINK is configured.'
+            }
+            'signed=true' >> $env:GITHUB_OUTPUT
           }
 
       - name: Build application
         run: npm run build
 
-      - name: Build and upload draft release
+      - name: Build and publish release
         run: npx electron-builder --win nsis --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          # afterPack removes publisherName from app-update.yml for unsigned
+          # builds, matching the update behaviour of v1.0.30.
+          SUSHI_UNSIGNED_RELEASE: ${{ steps.signing.outputs.signed == 'false' && 'true' || '' }}

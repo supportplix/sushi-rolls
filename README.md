@@ -40,7 +40,7 @@ npx supabase functions deploy admin-users
 
 ### 3) تشغيل التطبيق
 
-- **نسخة جاهزة:** نزّل `SUSHI-ROLLS-Setup-1.0.33.exe` من أحدث إصدار منشور على GitHub Releases (مجلد `dist/` محلي ومستبعد من Git).
+- **نسخة جاهزة:** نزّل `SUSHI-ROLLS-Setup-1.0.34.exe` من أحدث إصدار منشور على GitHub Releases (مجلد `dist/` محلي ومستبعد من Git).
 
 > **ترقية قاعدة بيانات موجودة من 1.0.31:** بعد تثبيت الإصدار الجديد، شغّل في SQL Editor بالترتيب `supabase/migrations/20261128000200_close_shift_and_order_guards.sql` ثم `supabase/migrations/20261128120000_cancel_refund_and_attendance_guard.sql` ثم `supabase/migrations/20261128130000_backup_and_ledger_hardening.sql`، ثم أعد تشغيل `supabase/verify_migrations.sql`؛ الأسئلة الخاصة بـ `close_shift` و`profile rank guard` والفهارس/القيود الجديدة يجب أن تظهر `OK`. يوحّد Migration الأخير حساب الربح في الداشبورد مع `report_profit` (استبعاد الضريبة)، ويضيف فهرساً فريداً لأرقام أوامر الشراء وقيد الـ31 صلاحية وفهارس `audit_logs`، ويوسّع استعادة النسخ الاحتياطي لتشمل الأوردرات والمدفوعات والورديات والمخزون والحضور والمشتريات والمستخدمين وسجل النشاط (بيانات `auth.users` وأجهزة البصمة لا تُستعاد من ملف JSON: الصفوف التي لا تجد أصلاًها تُتخطّى أو تُفرَّغ روابطها مع ظهور عددها في نتيجة الاستعادة). Migration السابق يمنع فقدان سجل الحضور عند حذف موظف، لذا يعتمد التطبيق على **تعطيل** الموظف (`is_active = false`) بدل حذفه. صلاحية `anon` على `instance_status()` تبقى مفعّلة عمداً لأن شاشة الربط تستدعيها قبل تسجيل الدخول. نسخ JSON القديمة (12 جدولاً فقط) تظل قابلة للاستعادة (جداول التشغيل التي لم تكن موجودة فيها تبقى فارغة)، لكن يُنشأ نسخة جديدة بعد الترقية للحصول على تغطية كاملة.
 - **أول تشغيل:** شاشة «ربط قاعدة البيانات» → أدخل Project URL وanon public key واضغط «اختبار الاتصال وحفظ» → ثم شاشة إعداد أول مدير (سوبر أدمن). البيانات تُحفظ في `config.json` داخل مجلد بيانات التطبيق؛ بناء الإصدار يمكن أيضاً تضمينهما وقت البناء عبر متغيري `VITE_SUPABASE_URL` و`VITE_SUPABASE_ANON_KEY`.
@@ -74,8 +74,8 @@ npm version patch
 git push --follow-tags
 ```
 
-- الـ workflow `.github/workflows/release.yml` يبني المثبّت و`latest.yml` وينشرهم في GitHub Releases تلقائياً **كنسخة مسودة (Draft)** عند دفع وسم `v*` فقط، بعد نجاح فحص الأنواع والاختبارات واختبارات Edge واختبار Migrations. التشغيل اليدوي من **Actions** يبني ويفحص بدون نشر.
-- **التوقيع إلزامي للإصدارات:** يجب ضع `CSC_LINK` و`CSC_KEY_PASSWORD` في أسرار الريبو؛ البناء بدون شهادة يفشل في CI. لا تُزَل `publisherName` من `app-update.yml` — التحقق من الناشر في electron-updater يجب أن يظل مفعّلاً. راجع المسودة و`latest.yml` قبل نشرها للعملاء.
+- الـ workflow `.github/workflows/release.yml` يبني المثبّت و`latest.yml` و**ينشرهم مباشرة** في GitHub Releases عند دفع وسم `v*` فقط، بعد نجاح فحص الأنواع والاختبارات وتغطية الكود والبناء واختبارات Edge واختبار Migrations. التشغيل اليدوي من **Actions** يبني ويفحص بدون نشر. التحديث التلقائي لا يرى المسودات (Drafts)، لذا لا تُنشر الإصدارات كمسودة.
+- **التوقيع:** عند توفر `CSC_LINK` و`CSC_KEY_PASSWORD` في أسرار الريبو يُوقَّع المثبّت ويبقى `publisherName` في `app-update.yml` لتفعيل تحقق electron-updater. إذا لم تتوفر الشهادة، يُنشر إصدار **غير موقّع** مع تحذير، ويُزال `publisherName` من `app-update.yml` حتى لا يرفض العملاء التحديث (نفس سلوك 1.0.30). لازم تضيف الشهادة في أقرب وقت لتفعيل تحقق الناشر.
 - ملف `.env.production` بيحتوي على Project URL وpublishable key (آمنين للنشر). ممنوع وضع `service_role` في أي ملف داخل التطبيق. لا تستخدم نفس الملف للبيئة الحقيقية والتجريبية.
 
 ### قائمة تحقق الإصدار
@@ -83,8 +83,8 @@ git push --follow-tags
 1. تأكد أن شجرة Git نظيفة (`git status`) — لا تُصدّر نسخة من تعديلات غير ملتزمة.
 2. شغّل `npm run typecheck` و`npm test` و`node scripts/check-migrations.mjs`.
 3. تأكد أن رقم `package.json` يطابق الوسم `v<version>` الذي ستدفعه.
-4. تأكد أن `CSC_LINK` و`CSC_KEY_PASSWORD` مضبوطان في أسرار GitHub، وأن `publisherName` موجود في `app-update.yml` للنسخة الموقّعة.
-5. بعد اكتمال الـ workflow، راجع المسودة والمرفقات و`latest.yml` ثم انشرها يدوياً.
+4. إذا كانت شهادة التوقيع متاحة، تأكد أن `CSC_LINK` و`CSC_KEY_PASSWORD` مضبوطان في أسرار GitHub وأن `publisherName` موجود في `app-update.yml`. إذا غابت الشهادة، الإصدار هيُنشر غير موقّع مع تحذير واضح في سجل الـ workflow.
+5. بعد اكتمال الـ workflow، راجع الإصدار والمرفقات و`latest.yml` (لازم يظهر رقم الإصدار الجديد) — التحديث التلقائي هيظهر عند العملاء خلال دقائق.
 
 ## الحذف والاستعادة (للمالك / السوبر أدمن فقط)
 

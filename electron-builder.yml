@@ -14,9 +14,11 @@ publish:
   provider: github
   owner: supportplix
   repo: sushi-rolls
-  # Draft releases prevent an immediate fleet-wide auto-install of a bad build.
-  # Publish only after the signed artifacts and latest.yml have been inspected.
-  releaseType: draft
+  # Publish directly so electron-updater can see latest.yml. Every release is
+  # gated by the `ci` job (typecheck, tests, coverage, build, edge tests,
+  # migration inventory) before this job runs. Use a pre-release tag if a
+  # staged rollout is needed.
+  releaseType: release
 win:
   target:
     - target: nsis
