@@ -120,7 +120,10 @@ namespace SushiRolls.ZkTeco
                 PipeAccessRights.FullControl, AccessControlType.Allow));
             security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
                 PipeAccessRights.FullControl, AccessControlType.Allow));
-            return new NamedPipeServerStream(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+            // Allow a few simultaneous clients (main window, KDS window and a
+            // diagnostic probe). A single-instance pipe used to make every
+            // extra connection wait forever even while the bridge was healthy.
+            return new NamedPipeServerStream(PipeName, PipeDirection.InOut, 4, PipeTransmissionMode.Byte,
                 PipeOptions.Asynchronous, 4096, 4096, security, HandleInheritability.None);
         }
 

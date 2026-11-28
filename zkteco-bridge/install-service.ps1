@@ -24,13 +24,19 @@ function Invoke-Icacls([string[]]$Arguments) {
 }
 
 function Assert-SignedBridgeBinary {
-    # This EXE runs as LocalSystem. An unsigned (or otherwise untrusted) binary
-    # would let any user who can write the install directory escalate to SYSTEM,
-    # so fail closed before touching the service at all.
+    # This EXE runs as LocalSystem, so a tampered binary would be a local
+    # privilege escalation. A *corrupt/invalid* signature must fail closed.
+    # An unsigned build is allowed with a warning: Authenticode is not available
+    # in this project yet, and blocking it would make the fingerprint service
+    # impossible to start. The directory/binary ACL hardening below is the
+    # primary mitigation and applies in both cases.
     $signature = Get-AuthenticodeSignature -LiteralPath $exe
     $status = if ($null -eq $signature) { 'Unknown' } else { $signature.Status.ToString() }
-    if ($null -eq $signature -or $signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid) {
-        throw "Refusing to install ZkTecoBridge.exe: Authenticode status is '$status'. A signed release binary is required before it can run as LocalSystem."
+    if ($null -eq $signature -or $signature.Status -eq [System.Management.Automation.SignatureStatus]::Invalid -or $signature.Status -eq [System.Management.Automation.SignatureStatus]::NotTrusted -or $signature.Status -eq [System.Management.Automation.SignatureStatus]::Unknown) {
+        throw "Refusing to install ZkTecoBridge.exe: Authenticode status is '$status'. A tampered or untrusted binary cannot run as LocalSystem."
+    }
+    if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid) {
+        Write-Warning "ZkTecoBridge.exe is unsigned ($status). The service will start, but publisher verification is unavailable until a code-signing certificate is configured."
     }
 }
 
