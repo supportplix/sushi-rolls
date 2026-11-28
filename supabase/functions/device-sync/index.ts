@@ -294,9 +294,20 @@ async function applyPendingEvents(db: Database, deviceId: string): Promise<Event
   pending.sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at) || a.id.localeCompare(b.id))
   const results: EventRow[] = []
   for (const event of pending) {
-    const result = responseData<EventRow>(await db.rpc('apply_attendance_event', { p_event_id: event.id }))
-    if (!result || result.event_id !== event.id) throw new HttpError(500, 'INVALID_RPC_RESULT')
-    results.push(result)
+    try {
+      const result = responseData<EventRow>(await db.rpc('apply_attendance_event', { p_event_id: event.id }))
+      if (!result || result.event_id !== event.id) throw new HttpError(500, 'INVALID_RPC_RESULT')
+      results.push(result)
+    } catch (error) {
+      // An already-applied event can race with a replay and surface as a
+      // unique/state conflict. Skipping it is safe: it is exactly the
+      // idempotent outcome we want, and one stale row must not block the batch.
+      if (error instanceof HttpError &&
+          (error.code === 'EVENT_OR_COMMAND_CONFLICT' || error.code === 'COMMAND_STATE_CONFLICT')) {
+        continue
+      }
+      throw error
+    }
   }
   return results
 }
@@ -335,10 +346,21 @@ async function pushEvents(
   // existing (device_id, payload_hash). A plain insert with a single conflict
   // target turns that into 23505 for the whole batch, so the RPC skips any
   // conflicting row and reports what it actually inserted.
-  const ingested = responseData<{ inserted: number; ids: string[] }>(await db.rpc('zkteco_ingest_events', {
-    p_device_id: deviceId,
-    p_events: rows
-  }))
+  let ingested: { inserted: number; ids: string[] }
+  try {
+    ingested = responseData<{ inserted: number; ids: string[] }>(await db.rpc('zkteco_ingest_events', {
+      p_device_id: deviceId,
+      p_events: rows
+    }))
+  } catch (error) {
+    // The RPC is idempotent via ON CONFLICT DO NOTHING, but a replay can still
+    // surface as 23505 on some database versions. Treat that as "duplicates".
+    if (error instanceof HttpError && error.code === 'EVENT_OR_COMMAND_CONFLICT') {
+      ingested = { inserted: 0, ids: [] }
+    } else {
+      throw error
+    }
+  }
   if (!ingested || typeof ingested.inserted !== 'number' || !Array.isArray(ingested.ids)) {
     throw new HttpError(500, 'INVALID_RPC_RESULT')
   }

@@ -63,6 +63,7 @@ interface FakeState {
   mappings: Row[]
   rpcCalls: Array<{ name: string; args: Record<string, unknown> }>
   failApplyOnce: string | null
+  failIngestOnce: boolean
 }
 
 class FakeQuery implements FilterBuilder {
@@ -177,7 +178,8 @@ function fakeDatabase(): { db: Database; state: FakeState } {
     ],
     mappings: [{ employee_id: EMPLOYEE_ID, device_id: DEVICE_ID, enrollment_status: 'pending' }],
     rpcCalls: [],
-    failApplyOnce: null
+    failApplyOnce: null,
+    failIngestOnce: false
   }
   const db: Database = {
     from(table) {
@@ -192,6 +194,10 @@ function fakeDatabase(): { db: Database; state: FakeState } {
     rpc(name, args): Promise<QueryResult> {
       state.rpcCalls.push({ name, args })
       if (name === 'zkteco_ingest_events') {
+        if (state.failIngestOnce) {
+          state.failIngestOnce = false
+          return Promise.resolve(result(null, { code: '23505' }))
+        }
         // Mirrors the set-based RPC: skip rows whose (device_id, payload_hash)
         // already exists and report what was actually inserted.
         const incoming = (args.p_events ?? []) as Array<Record<string, unknown>>
@@ -366,6 +372,17 @@ Deno.test('push conflicts are ignored, unknown users stay unresolved, and replay
   assertEquals([replayBody.inserted, replayBody.duplicates, replayBody.events.length], [0, 2, 0])
   assertEquals(state.events.length, 2)
   assertEquals(state.rpcCalls.filter((call) => call.name === 'apply_attendance_event').length, 2)
+})
+
+Deno.test('a duplicate ingest conflict is acknowledged instead of failing the sync with 409', async () => {
+  const { db, state } = fakeDatabase()
+  const handler = createHandler({ db })
+  const payload = { action: 'push_events' as const, events: [event('000000000001', '1')] }
+  state.failIngestOnce = true
+  const response = await handler(request(payload))
+  assertEquals(response.status, 200)
+  const body = await response.json()
+  assertEquals([body.inserted, body.duplicates, body.events.length], [0, 1, 0])
 })
 
 Deno.test('push sorts actual instants rather than offset timestamp strings', async () => {

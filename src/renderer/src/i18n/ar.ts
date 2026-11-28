@@ -1005,7 +1005,14 @@ export const ar = {
   'zk.agentRemove': 'إيقاف خلفية الدخول',
   'zk.serviceStart': 'تشغيل الخدمة',
   'zk.serviceStop': 'إيقاف الخدمة',
-  'zk.serviceRemove': 'حذف الخدمة'
+  'zk.serviceRemove': 'حذف الخدمة',
+  'zk.autoSetup': 'إعداد البصمة تلقائياً',
+  'zk.stepPreparing': 'جارٍ تجهيز الجهاز...',
+  'zk.stepService': 'جارٍ تثبيت وتشغيل خدمة البصمة...',
+  'zk.stepBinding': 'جارٍ ربط الجهاز بالقاعدة...',
+  'zk.stepVerify': 'جارٍ التحقق من الاتصال...',
+  'zk.stepDone': 'تم. الجهاز جاهز ومتزامن.',
+  'zk.setupDone': 'تم إعداد البصمة بنجاح'
 } as const
 
 export type DictKey = keyof typeof ar

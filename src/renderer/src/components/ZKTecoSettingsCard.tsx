@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Fingerprint, Loader2, Power, RefreshCw, Save, ShieldCheck, Usb } from 'lucide-react'
+import { Fingerprint, Loader2, RefreshCw, Save, Usb } from 'lucide-react'
 import { useAuth, useDb } from '@/lib/auth'
 import { humanError } from '@/lib/errors'
 import { api } from '@/lib/ipc'
@@ -8,9 +8,11 @@ import { Badge, Button, Field, PageLoader, SectionCard, Select } from '@/compone
 import { useToast } from '@/components/ui/toast'
 import { t } from '@/i18n'
 import {
+  configureBridge,
+  createDeviceToken,
   createOrRotateDevice,
+  hashDeviceToken,
   listDevices,
-  revokeDeviceToken,
   updateDevice,
   type AttendanceDevice
 } from '@/lib/zkteco'
@@ -51,6 +53,7 @@ export default function ZKTecoSettingsCard(): JSX.Element {
   const toast = useToast()
   const [status, setStatus] = useState<ZkTecoStatus>(idleStatus)
   const [busy, setBusy] = useState<string | null>(null)
+  const [setupStep, setSetupStep] = useState('')
   const [mode, setMode] = useState('alternating')
   const [background, setBackground] = useState('app_only')
   const [timezone, setTimezone] = useState<string>(DEFAULT_TIMEZONE)
@@ -91,6 +94,69 @@ export default function ZKTecoSettingsCard(): JSX.Element {
     if (!accessToken) throw new Error('NO_SESSION')
     const result = await api.zkteco.service({ action, accessToken })
     if (!result.ok) throw new Error(result.error ?? 'SERVICE_ACTION_FAILED')
+  }
+
+  // One button does the whole bootstrap: create the device row if needed,
+  // install/start the Windows service, bind a fresh token to BOTH the database
+  // and the bridge, then verify the terminal is reachable. Safe to run on a
+  // new machine or after an update; no manual button order to remember.
+  const autoSetup = async (): Promise<void> => {
+    if (!config?.supabaseUrl) {
+      toast.error(t('SUPABASE_NOT_CONFIGURED'))
+      return
+    }
+    setBusy('auto')
+    try {
+      setSetupStep(t('zk.stepPreparing'))
+      let current = (await listDevices(db))[0] ?? null
+      if (!current) {
+        const token = createDeviceToken()
+        const tokenHash = await hashDeviceToken(token)
+        const { error } = await db.rpc('zkteco_upsert_device', {
+          p_device: {
+            name: 'ZKTeco LX15',
+            usb_vid: '1B55',
+            usb_pid: '0A01',
+            timezone: DEFAULT_TIMEZONE
+          },
+          p_token_hash: tokenHash
+        })
+        if (error) throw error
+        current = (await listDevices(db))[0] ?? null
+        if (!current) throw new Error('DEVICE_NOT_FOUND')
+        await configureBridge(db, config.supabaseUrl, token, current.timezone ?? DEFAULT_TIMEZONE)
+      }
+
+      setSetupStep(t('zk.stepService'))
+      await service('install')
+
+      setSetupStep(t('zk.stepBinding'))
+      let ready = false
+      for (let attempt = 0; attempt < 25; attempt += 1) {
+        const probe = await api.zkteco.health()
+        if (probe.state !== 'idle' && probe.state !== 'error') {
+          setStatus(probe)
+          ready = true
+          break
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+      }
+      if (!ready) throw new Error('BRIDGE_NOT_READY')
+      await createOrRotateDevice(db, config.supabaseUrl, current)
+
+      setSetupStep(t('zk.stepVerify'))
+      const final = await api.zkteco.health()
+      setStatus(final)
+      if (final.state === 'error') throw new Error(final.message ?? 'DEVICE_NOT_CONNECTED')
+      await devices.reload()
+      setSetupStep(t('zk.stepDone'))
+      toast.success(t('zk.setupDone'))
+    } catch (error) {
+      setSetupStep(humanError(error))
+      toast.error(humanError(error))
+    } finally {
+      setBusy(null)
+    }
   }
 
   if (!canManageDevice) return <></>
@@ -186,38 +252,19 @@ export default function ZKTecoSettingsCard(): JSX.Element {
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap gap-2 border-t border-white/[0.06] pt-4">
+      <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-white/[0.06] pt-4">
         <Button
-          icon={<Fingerprint className="h-4 w-4" />}
+          icon={busy === 'auto' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Fingerprint className="h-4 w-4" />}
           disabled={busy !== null || !config?.supabaseUrl}
-          onClick={() => void run('token', async () => {
-            if (!config?.supabaseUrl) throw new Error('SUPABASE_NOT_CONFIGURED')
-            await createOrRotateDevice(db, config.supabaseUrl, device)
-            await devices.reload()
-          })}
+          onClick={() => void autoSetup()}
         >
-          {device?.device_token_hash ? t('zk.rotateToken') : t('zk.bindToken')}
+          {t('zk.autoSetup')}
         </Button>
-        <Button
-          variant="danger"
-          icon={<ShieldCheck className="h-4 w-4" />}
-          disabled={!device?.device_token_hash || busy !== null}
-          onClick={() => void run('revoke', async () => {
-            if (!device) return
-            await revokeDeviceToken(db, device.id)
-            await devices.reload()
-          })}
-        >
-          {t('zk.revokeToken')}
-        </Button>
-        <Button variant="ghost" icon={<Power className="h-4 w-4" />} disabled={busy !== null} onClick={() => void run('service-install', () => service('install'))}>
-          {t('zk.serviceInstall')}
-        </Button>
-        <Button variant="ghost" disabled={busy !== null} onClick={() => void run('agent-install', () => service('agent-install'))}>{t('zk.agentInstall')}</Button>
-        <Button variant="ghost" disabled={busy !== null} onClick={() => void run('agent-remove', () => service('agent-remove'))}>{t('zk.agentRemove')}</Button>
-        <Button variant="ghost" disabled={busy !== null} onClick={() => void run('service-start', () => service('start'))}>{t('zk.serviceStart')}</Button>
-        <Button variant="ghost" disabled={busy !== null} onClick={() => void run('service-stop', () => service('stop'))}>{t('zk.serviceStop')}</Button>
-        <Button variant="ghost" disabled={busy !== null} onClick={() => void run('service-remove', () => service('remove'))}>{t('zk.serviceRemove')}</Button>
+        {setupStep && (
+          <span className="min-w-0 flex-1 text-[11px] text-txt-dim" role="status" aria-live="polite">
+            {setupStep}
+          </span>
+        )}
       </div>
       {devices.loading && !devices.data && <PageLoader />}
     </SectionCard>
