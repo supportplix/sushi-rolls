@@ -8,7 +8,6 @@ import {
   type ReactNode
 } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { createOrRotateDevice, listDevices } from './zkteco'
 import type { AppConfig } from '@shared/ipc'
 import { api } from './ipc'
 import { buildClient, usernameToEmail } from './supabase'
@@ -56,7 +55,6 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   const [settings, setSettings] = useState<AppSettings>({})
   const clientRef = useRef<SupabaseClient | null>(null)
   const bootGen = useRef(0)
-  const bindingHealed = useRef(false)
 
   const loadProfile = useCallback(async (c: SupabaseClient, uid: string): Promise<boolean> => {
     const { data: prof, error: profError } = await c.from('profiles').select('*').eq('id', uid).maybeSingle()
@@ -284,28 +282,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     }
   }, [phase, settings.session?.timeout_minutes, signOut])
 
-  // An update can replace the bridge binary while the Windows service keeps
-  // running an old worker. The DB token and bridge.json can then drift apart,
-  // which silently disables every attendance sync. Re-bind once per session:
-  // createOrRotateDevice rolls the DB token back if the bridge cannot be
-  // configured, so this is safe when the service is still starting.
-    useEffect(() => {
-      if (phase !== 'app' || bindingHealed.current) return
-      const c = clientRef.current
-      if (!c || !config?.supabaseUrl) return
-      bindingHealed.current = true
-      void (async () => {
-        try {
-          const devices = await listDevices(c)
-          const device = devices.find((item) => item.device_token_hash)
-          if (device) await createOrRotateDevice(c, config.supabaseUrl!, device)
-        } catch {
-          // Best effort: the Settings screen still exposes a manual re-bind.
-        }
-      })()
-    }, [phase, config?.supabaseUrl])
-
-    const value: AuthContextValue = {
+  const value: AuthContextValue = {
     phase,
     config,
     connectionError,
