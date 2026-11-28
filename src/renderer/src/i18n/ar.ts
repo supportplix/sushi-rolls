@@ -200,6 +200,8 @@ export const ar = {
   'pos.change': 'الباقي',
   'pos.sendKitchen': 'إرسال للمطبخ',
   'pos.success': 'تم إنشاء الأوردر بنجاح',
+  'pos.invalidPaid': 'المبلغ المدفوع غير صالح — لازم يكون بين صفر والمتبقي',
+  'pos.printFailed': 'تم إنشاء الأوردر لكن الطباعة فشلت — راجع الطابعة',
   'pos.draftSaved': 'تم حفظ المسودة',
   'pos.extras': 'إضافات',
   'pos.variant': 'الحجم',

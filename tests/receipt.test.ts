@@ -304,9 +304,11 @@ describe('12 required test scenarios (Section 10)', () => {
     data.items = [data.items[0]]
     const html = await buildThermalReceiptHtml(data)
     expect(html).toContain('سوشي رول سلمون')
-    expect(html).toContain('head')
-    expect(html).toContain('foot')
-    expect(html).toContain('grand-total')
+    // Assert the rendered markup, not the CSS class names (which would pass
+    // even if the corresponding <div>s were deleted).
+    expect(html).toContain('<div class="head">')
+    expect(html).toContain('<div class="foot">')
+    expect(html).toContain('<div class="grand-total">')
   })
 
   it('Scenario 2: Many products — natural height expansion without missing items', async () => {

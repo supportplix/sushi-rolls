@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode
 } from 'react'
-import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AppConfig } from '@shared/ipc'
 import { api } from './ipc'
 import { buildClient, usernameToEmail } from './supabase'
@@ -55,7 +55,6 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   const [settings, setSettings] = useState<AppSettings>({})
   const clientRef = useRef<SupabaseClient | null>(null)
   const bootGen = useRef(0)
-  const [session, setSession] = useState<Session | null>(null)
 
   const loadProfile = useCallback(async (c: SupabaseClient, uid: string): Promise<boolean> => {
     const { data: prof } = await c.from('profiles').select('*').eq('id', uid).maybeSingle()
@@ -128,7 +127,6 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       const status = data as { has_users: boolean }
       const { data: sess } = await c.auth.getSession()
       if (gen !== bootGen.current) return
-      setSession(sess.session)
 
       if (sess.session) {
         const ok = await loadProfile(c, sess.session.user.id)
@@ -152,8 +150,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   useEffect(() => {
     const c = clientRef.current
     if (!c) return
-    const { data: sub } = c.auth.onAuthStateChange((event, nextSession) => {
-      setSession(nextSession)
+    const { data: sub } = c.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') {
         setProfile(null)
         setPerms(new Set())
@@ -189,7 +186,6 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     if (c) await c.auth.signOut()
     setProfile(null)
     setPerms(new Set())
-    setSession(null)
     setPhase('login')
   }, [])
 
@@ -281,8 +277,3 @@ export function useDb(): SupabaseClient {
   return client
 }
 
-export function useSession(): Session | null {
-  const { phase } = useAuth()
-  void phase
-  return null
-}

@@ -588,6 +588,8 @@ create or replace function public.guard_profile_update()
 returns trigger language plpgsql security definer
 set search_path = public
 as $$
+declare
+  v_caller_role text;
 begin
   if not public.has_perm('users.manage') then
     if new.role <> old.role
@@ -595,6 +597,19 @@ begin
        or new.username <> old.username
        or new.id <> old.id then
       raise exception 'PERMISSION_DENIED:users.manage' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+  -- A users.manage override must not modify a higher-ranked account through
+  -- direct PostgREST PATCH (see 20261128000000 / 20261128000200 migrations).
+  if new.role is distinct from old.role
+     or new.is_active is distinct from old.is_active
+     or new.username is distinct from old.username then
+    select role into v_caller_role from public.profiles where id = auth.uid();
+    if public._role_rank(old.role) > public._role_rank(v_caller_role)
+       or public._role_rank(new.role) < 0
+       or public._role_rank(new.role) > public._role_rank(v_caller_role) then
+      raise exception 'TARGET_NOT_MANAGEABLE' using errcode = '42501';
     end if;
   end if;
   return new;
@@ -1124,7 +1139,10 @@ begin
     v_price := v_product.price;
     v_cost := v_product.cost;
     select * into v_variant from product_variants
-    where id = nullif(v_item->>'variant_id', '')::uuid;
+    where id = nullif(v_item->>'variant_id', '')::uuid and product_id = v_product.id;
+    if nullif(v_item->>'variant_id', '') is not null and not found then
+      raise exception 'VARIANT_NOT_FOR_PRODUCT';
+    end if;
     if found then
       v_price := v_price + coalesce(v_variant.price_delta, 0);
     end if;
@@ -1142,8 +1160,10 @@ begin
       for v_extra in select * from jsonb_array_elements(v_item->'extras')
       loop
         v_exqty := greatest(coalesce(nullif(v_extra->>'quantity', '')::int, 1), 1);
-        select * into v_ex from product_extras where id = (v_extra->>'extra_id')::uuid;
-        if found then
+        if nullif(v_extra->>'extra_id', '') is not null then
+          select * into v_ex from product_extras
+          where id = (v_extra->>'extra_id')::uuid and is_active;
+          if not found then raise exception 'EXTRA_NOT_AVAILABLE'; end if;
           insert into order_item_extras (order_item_id, extra_id, name_snapshot, price, quantity)
           values (v_item_id, v_ex.id, v_ex.name_ar, v_ex.price, v_exqty);
           v_extras_total := v_extras_total + (v_ex.price * v_exqty);
@@ -1537,8 +1557,10 @@ begin
 
   select coalesce(sum(amount), 0) into v_sales from cash_transactions
   where shift_id = v_shift.id and type = 'sale';
-  select coalesce(v_shift.opening_balance, 0) + coalesce(sum(amount), 0) into v_expected
-  from cash_transactions where shift_id = v_shift.id;
+  -- open_shift already recorded the opening balance as a transaction; adding
+  -- v_shift.opening_balance again double-counts it (fixed in migration 20261128000200).
+  select coalesce(sum(amount), 0) into v_expected
+  from cash_transactions where shift_id = v_shift.id and type not in ('opening', 'closing');
 
   update cash_shifts set status = 'closed', closed_at = now(),
     closing_balance = coalesce(p_actual, 0),

@@ -2,7 +2,7 @@
 // the whole installation while versioned migrations are never applied.
 // Runs locally and in CI; read-only, no database access.
 
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = process.cwd()
@@ -19,6 +19,7 @@ const read = (relative) => {
 
 const schema = read('supabase/schema.sql')
 const readme = read('README.md')
+const runner = read('supabase/apply-migrations.sql')
 
 if (schema) {
   const head = schema.split(/\r?\n/).slice(0, 30).join('\n').toLowerCase()
@@ -49,8 +50,32 @@ if (migrations.length === 0) {
   const versions = migrations.map((name) => name.slice(0, 14))
   const duplicates = versions.filter((v, i) => versions.indexOf(v) !== i)
   if (duplicates.length) errors.push(`duplicate migration version prefix(es): ${[...new Set(duplicates)].join(', ')}`)
+  for (const name of migrations) {
+    try {
+      if (statSync(join(root, 'supabase', 'migrations', name)).size === 0) {
+        errors.push(`empty migration file: ${name}`)
+      }
+    } catch {
+      errors.push(`cannot stat migration: ${name}`)
+    }
+  }
   console.log(`Migration inventory (${migrations.length}):`)
   for (const name of migrations) console.log(`  - ${name}`)
+}
+
+// The runner is the authoritative installation order. A migration present on
+// disk but absent from apply-migrations.sql is a migration nobody applies.
+const listed = [...runner.matchAll(/^\\i\s+(supabase\/migrations\/[^\s]+\.sql)\s*$/gm)]
+  .map((match) => match[1].split('/').pop())
+  .sort()
+if (listed.length === 0) {
+  errors.push('supabase/apply-migrations.sql lists no migrations (\\i supabase/migrations/*.sql)')
+} else {
+  const missing = migrations.filter((name) => !listed.includes(name))
+  const extra = listed.filter((name) => !migrations.includes(name))
+  if (missing.length) errors.push(`migrations missing from apply-migrations.sql: ${missing.join(', ')}`)
+  if (extra.length) errors.push(`apply-migrations.sql references missing files: ${extra.join(', ')}`)
+  console.log(`Migration runner lists ${listed.length} file(s).`)
 }
 
 if (errors.length) {

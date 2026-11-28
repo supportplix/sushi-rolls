@@ -961,7 +961,10 @@ namespace SushiRolls.ZkTeco
                     next.Fingerprints = info.Fingerprints;
                     next.Records = info.Records;
                 }
-                next.PendingOutbox = outbox.ReadPending().Count;
+                // Status reporting must never throw: a truncated outbox file is
+                // handled by the sync worker, not allowed to kill RunPipe's loop.
+                try { next.PendingOutbox = outbox.ReadPending().Count; }
+                catch (Exception ex) { next.PendingOutbox = 0; next.Message = "outbox unreadable: " + SafeError(ex); }
                 next.Message = message;
                 server.UpdateStatus(next);
             }
@@ -1101,7 +1104,14 @@ namespace SushiRolls.ZkTeco
                         // corrupts the registration session; the enrollment worker
                         // fails on its own and the next pass performs the reconnect.
                         if (!IsEnrollmentActive()) device.Disconnect();
-                        PublishStatus(server, ex is DllNotFoundException ? "driver-missing" : "device-missing", null, lastSyncAt, outbox, SafeError(ex));
+                        try
+                        {
+                            PublishStatus(server, ex is DllNotFoundException ? "driver-missing" : "device-missing", null, lastSyncAt, outbox, SafeError(ex));
+                        }
+                        catch (Exception statusError)
+                        {
+                            lock (ConsoleLock) Console.Error.WriteLine("STATUS_ERROR " + SafeError(statusError));
+                        }
                     }
                     Stop.Token.WaitHandle.WaitOne(5000);
                 }

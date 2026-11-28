@@ -1,5 +1,14 @@
 export type Lang = 'ar' | 'en'
 
+/** Shared HTML escaping for printed receipts and reports (user-entered DB values). */
+export function escapeHtml(v: string | number | null | undefined): string {
+  return String(v ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+}
+
 export function money(value: number | string | null | undefined, lang: Lang = 'ar'): string {
   const n = Number(value ?? 0)
   const neg = n < 0

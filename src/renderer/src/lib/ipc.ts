@@ -88,7 +88,7 @@ function webFallback(): SushiApi {
       state: async () => ({ state: 'dev', currentVersion: 'web' }),
       check: async () => ({ state: 'dev', currentVersion: 'web' }),
       install: async () => ({ ok: false, error: NO_ELECTRON }),
-      onStatus: () => undefined
+      onStatus: () => () => undefined
     }
   }
 }

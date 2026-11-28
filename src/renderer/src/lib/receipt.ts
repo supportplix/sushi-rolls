@@ -1,18 +1,12 @@
 import type { AppSettings, Order, OrderItem, Payment } from './types'
-import { fmtDate, fmtTime, money } from './format'
+import { escapeHtml, fmtDate, fmtTime, money } from './format'
 import { fontDataUrl, logoDataUrl } from './logo'
 import { labelOf, ORDER_STATUS, ORDER_TYPES, PAYMENT_METHODS } from './constants'
 import { api } from './ipc'
 import { THERMAL_PROFILES } from '@shared/ipc'
 import { t } from '@/i18n'
 
-function esc(v: string | number | null | undefined): string {
-  return String(v ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-}
+const esc = escapeHtml
 
 function moneyHtml(value: number | string, stacked = false): string {
   const text = money(value)
@@ -609,7 +603,7 @@ export function getSampleReceiptData(settings?: AppSettings): ReceiptData {
       cost_snapshot: 0,
       quantity: 2,
       notes: '',
-      line_total: 410,
+      line_total: 435,
       order_item_extras: [
         { id: 'sample-extra-1', order_item_id: 'sample-item-1', extra_id: null, name_snapshot: 'أفوكادو', price: 25, quantity: 1 }
       ]
@@ -637,7 +631,7 @@ export function getSampleReceiptData(settings?: AppSettings): ReceiptData {
       cost_snapshot: 0,
       quantity: 1,
       notes: '',
-      line_total: 140,
+      line_total: 160,
       order_item_extras: [
         { id: 'sample-extra-2', order_item_id: 'sample-item-3', extra_id: null, name_snapshot: 'صوص حلو', price: 20, quantity: 1 }
       ]
@@ -655,13 +649,13 @@ export function getSampleReceiptData(settings?: AppSettings): ReceiptData {
     customer_address: null,
     cashier_id: null,
     waiter_id: null,
-    subtotal: 700,
+    subtotal: 745,
     discount_type: 'fixed',
     discount_value: 20,
     discount: 20,
     tax_rate: 14,
-    tax: 95.2,
-    total: 775.2,
+    tax: 101.5,
+    total: 826.5,
     payment_status: 'paid',
     payment_method: 'cash',
     notes: 'فاتورة اختبار — غير صالحة للدفع',

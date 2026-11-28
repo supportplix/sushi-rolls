@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx'
 import { api } from './ipc'
+import { escapeHtml } from './format'
 
 function download(dataBase64: string, fileName: string, filters: { name: string; extensions: string[] }[]): Promise<boolean> {
   return api.file.save({ dataBase64, fileName, filters }).then((r) => r.ok)
@@ -35,15 +36,9 @@ export async function exportXlsx(name: string, sheet: string, headers: string[],
   return download(b64, `${name}.xlsx`, [{ name: 'Excel', extensions: ['xlsx'] }])
 }
 
-// Row and header values come from user-entered DB records; unescaped markup
-// would corrupt the printed report and is an injection sink in the PDF window.
-function esc(v: string | number): string {
-  return String(v ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-}
+// Row and header values come from user-entered DB records; escapeHtml is the
+// shared helper (receipt.ts) so printed reports cannot drift from receipts.
+const esc = escapeHtml
 
 export function buildSimpleReportHtml(title: string, subtitle: string, headers: string[], rows: (string | number)[][], logo: string): string {
   const th = headers.map((h) => `<th>${esc(h)}</th>`).join('')

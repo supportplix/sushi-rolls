@@ -25,6 +25,14 @@ with expected(label, present) as (
     where n.nspname = 'public' and p.proname = 'admin_restore_backup'
       and has_function_privilege('authenticated', p.oid, 'EXECUTE')
   )
+  union all select 'fixes 20261128000200: close_shift no double count', exists (
+    select 1 from pg_proc p where p.oid = to_regprocedure('public.close_shift(numeric,text)')
+      and pg_get_functiondef(p.oid) not like '%v_shift.opening_balance + coalesce(sum(amount)%'
+  )
+  union all select 'fixes 20261128000200: profile rank guard', exists (
+    select 1 from pg_proc p where p.oid = to_regprocedure('public.guard_profile_update()')
+      and pg_get_functiondef(p.oid) like '%TARGET_NOT_MANAGEABLE%'
+  )
   union all select 'guard_profile_update trigger', exists (
     select 1 from pg_trigger t join pg_class c on c.oid = t.tgrelid
     where c.relname = 'profiles' and t.tgname = 'trg_profile_guard' and not t.tgisinternal

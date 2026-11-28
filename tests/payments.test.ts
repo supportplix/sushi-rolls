@@ -24,4 +24,9 @@ describe('canSubmitPayment', () => {
     expect(canSubmitPayment(50, '50')).toBe(true)
     expect(canSubmitPayment(50, '٥٠')).toBe(true)
   })
+
+  it('rejects non-numeric input that would otherwise parse as zero', () => {
+    expect(canSubmitPayment(50, 'abc')).toBe(false)
+    expect(canSubmitPayment(50, 'علبة')).toBe(false)
+  })
 })

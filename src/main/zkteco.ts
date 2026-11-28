@@ -217,7 +217,15 @@ export class ZkTecoBridgeManager {
     this.pipeAttempts = 0
     const child = spawn(executable, ['--pipe'], { windowsHide: true, stdio: 'ignore' })
     this.child = child
-    child.on('error', () => this.setStatus({ state: 'error', message: 'Could not start ZKTeco bridge' }))
+    child.on('error', () => {
+      // Node may emit `error` without a following `exit`; without clearing the
+      // reference start()/spawnChild() keep early-returning and never retry.
+      if (this.child === child) this.child = null
+      this.disconnectSocket()
+      if (this.stopping) return
+      this.setStatus({ state: 'error', message: 'Could not start ZKTeco bridge' })
+      this.scheduleReconnect()
+    })
     child.on('exit', (code) => {
       diag(`child exited code=${code}`)
       if (this.child === child) this.child = null

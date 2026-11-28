@@ -216,7 +216,7 @@ export default function MenuPage(): JSX.Element {
       if (productId) {
         const { error } = await db.from('products').update(payload).eq('id', productId)
         if (error) throw error
-        await db.from('product_variants').delete().eq('product_id', productId)
+        // Never bulk-delete here: the diff below must see the existing rows.
       } else {
         const { data, error } = await db.from('products').insert(payload).select('id').single()
         if (error) throw error
@@ -230,20 +230,25 @@ export default function MenuPage(): JSX.Element {
       const variants = form.variants.filter((v) => v.name_ar.trim())
       const { data: existingVariants, error: variantsFetchError } = await db
         .from('product_variants')
-        .select('id')
+        .select('id, is_default, sort_order')
         .eq('product_id', productId)
       if (variantsFetchError) throw variantsFetchError
 
+      const existingById = new Map(
+        (existingVariants ?? []).map((v) => [v.id as string, v as { is_default: boolean; sort_order: number }])
+      )
       const wantedVariantIds = new Set(variants.map((v) => v.id).filter((id): id is string => !!id))
-      const staleVariantIds = (existingVariants ?? [])
-        .map((v) => v.id as string)
-        .filter((id) => !wantedVariantIds.has(id))
-      const variantRow = (v: ProductForm['variants'][number]) => ({
-        product_id: productId,
-        name_ar: v.name_ar.trim(),
-        price_delta: parseNum(v.price_delta),
-        is_default: false
-      })
+      const staleVariantIds = [...existingById.keys()].filter((id) => !wantedVariantIds.has(id))
+      const variantRow = (v: ProductForm['variants'][number]) => {
+        const existing = v.id ? existingById.get(v.id) : undefined
+        return {
+          product_id: productId,
+          name_ar: v.name_ar.trim(),
+          price_delta: parseNum(v.price_delta),
+          is_default: existing?.is_default ?? false,
+          sort_order: existing?.sort_order ?? 0
+        }
+      }
       const changedVariants = variants.filter((v) => v.id).map((v) => ({ id: v.id as string, ...variantRow(v) }))
       if (changedVariants.length > 0) {
         const { error } = await db.from('product_variants').upsert(changedVariants, { onConflict: 'id' })

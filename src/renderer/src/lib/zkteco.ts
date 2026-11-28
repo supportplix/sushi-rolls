@@ -99,13 +99,7 @@ export async function startEnrollment(db: SupabaseClient, employeeId: string): P
   const createCommandId = await enqueueEmployeeCommand(db, employeeId, 'create_user', createKey)
   await waitForDeviceCommand(db, createCommandId, false)
 
-  const enrollmentCommandId = await enqueueEmployeeCommand(
-    db,
-    employeeId,
-    'start_enrollment',
-    `enroll-${employeeId}-${Date.now()}`
-  )
-  return enrollmentCommandId
+  return enqueueEmployeeCommand(db, employeeId, 'start_enrollment', `enroll-${employeeId}-${Date.now()}`)
 }
 
 async function waitForDeviceCommand(

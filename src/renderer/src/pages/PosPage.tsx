@@ -16,6 +16,8 @@ import { useAuth, useDb } from '@/lib/auth'
 import { useAsync } from '@/lib/hooks'
 import { humanError } from '@/lib/errors'
 import { money, num, parseNum } from '@/lib/format'
+import { canSubmitPayment } from '@/lib/payments'
+import { SHIFT_EVENT } from '@/lib/shift'
 import type {
   CartItem,
   Category,
@@ -54,7 +56,7 @@ interface ItemDraft {
 
 export default function PosPage(): JSX.Element {
   const db = useDb()
-  const { settings } = useAuth()
+  const { settings, profile } = useAuth()
   const toast = useToast()
 
   const [catId, setCatId] = useState('all')
@@ -117,19 +119,28 @@ export default function PosPage(): JSX.Element {
 
   useEffect(() => {
     let alive = true
+    // submit_order credits only the cashier's own open shift; checking for any
+    // open shift would hide the warning while the sale goes untracked.
     const load = async (): Promise<void> => {
+      if (!profile?.id) {
+        if (alive) setShiftId(null)
+        return
+      }
       const { data } = await db
         .from('cash_shifts')
         .select('id')
+        .eq('user_id', profile.id)
         .eq('status', 'open')
         .maybeSingle()
       if (alive) setShiftId(data?.id ?? null)
     }
     void load()
+    window.addEventListener(SHIFT_EVENT, load)
     return () => {
       alive = false
+      window.removeEventListener(SHIFT_EVENT, load)
     }
-  }, [db])
+  }, [db, profile?.id])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -211,6 +222,10 @@ export default function PosPage(): JSX.Element {
       toast.error(t('pos.selectTableFirst'))
       return
     }
+    if (send && !canSubmitPayment(totals.total, paidInput.trim() ? paidInput : String(totals.total))) {
+      toast.error(t('pos.invalidPaid'))
+      return
+    }
     setBusy(true)
     try {
       const payload = {
@@ -242,12 +257,12 @@ export default function PosPage(): JSX.Element {
       if (send && settings.printing?.printer) {
         try {
           const full = await fetchOrderFull(db, created.id)
-          if (full) {
-            await printThermalReceipt({ ...full, settings })
-            await printKitchenTicket({ ...full, settings })
-          }
-        } catch {
-          void 0
+          if (!full) throw new Error('ORDER_DETAIL_UNAVAILABLE')
+          await printThermalReceipt({ ...full, settings })
+          await printKitchenTicket({ ...full, settings })
+        } catch (err) {
+          console.error('[pos] print failed', err)
+          toast.error(t('pos.printFailed'))
         }
       }
       reset()

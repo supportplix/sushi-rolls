@@ -40,6 +40,11 @@ describe('calcTotals', () => {
     expect(t.tax).toBe(0)
     expect(t.total).toBe(100)
   })
+
+  it('ignores invalid or negative tax rates', () => {
+    expect(calcTotals(100, 'none', 0, { enabled: true, rate: Number.NaN })).toMatchObject({ tax: 0, total: 100 })
+    expect(calcTotals(100, 'none', 0, { enabled: true, rate: -5 })).toMatchObject({ tax: 0, total: 100 })
+  })
 })
 
 describe('money', () => {
@@ -87,7 +92,7 @@ describe('parseNum', () => {
     expect(parseNum('−۵۰٫۲۵')).toBe(-50.25)
   })
 
-  it('does not turn a purely non numeric Arabic string into zero silently', () => {
+  it('treats purely non numeric input as zero by contract', () => {
     expect(parseNum('علبة')).toBe(0)
     expect(parseNum('٠')).toBe(0)
   })

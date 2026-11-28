@@ -56,7 +56,9 @@ const api: SushiApi = {
     check: () => ipcRenderer.invoke('updates:check') as Promise<UpdateStatus>,
     install: () => ipcRenderer.invoke('updates:install') as Promise<{ ok: boolean; error?: string }>,
     onStatus: (callback: (status: UpdateStatus) => void) => {
-      ipcRenderer.on('updates:status', (_event, status: UpdateStatus) => callback(status))
+      const listener = (_event: unknown, status: UpdateStatus) => callback(status)
+      ipcRenderer.on('updates:status', listener)
+      return () => ipcRenderer.removeListener('updates:status', listener)
     }
   }
 }

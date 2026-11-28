@@ -90,7 +90,10 @@ describe('importBackup', () => {
   it('surfaces an error returned inside the RPC payload', async () => {
     rpc.mockResolvedValue({ data: { ok: false, error: 'ORDER_NOT_PAYABLE' }, error: null })
     const db = { rpc } as unknown as SupabaseClient
-    await expect(importBackup(db)).resolves.toMatchObject({ ok: false })
+    await expect(importBackup(db)).resolves.toMatchObject({
+      ok: false,
+      error: 'الأوردر لا يقبل الدفع في حالته الحالية'
+    })
   })
 
   it('reports cancellation and malformed JSON without calling the RPC', async () => {

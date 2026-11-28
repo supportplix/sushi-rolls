@@ -15,9 +15,11 @@ async function verifyUpdateManifest(context) {
   if (!fs.existsSync(file)) return
   const manifest = fs.readFileSync(file, 'utf8')
   if (!/^publisherName\s*:/m.test(manifest)) {
-    console.warn(
+    // Fail closed: an update manifest without a publisher means electron-updater
+    // would trust only the sha512 in latest.yml. Never let that ship silently.
+    throw new Error(
       '[afterPack] app-update.yml has no publisherName: auto-update publisher verification is disabled. ' +
-        'Sign the installer (set CSC_LINK / CSC_KEY_PASSWORD) before shipping this build.'
+        'Check electron-builder.yml (win.publisherName) and the signing certificate before shipping.'
     )
   }
 }

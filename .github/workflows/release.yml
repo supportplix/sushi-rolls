@@ -37,6 +37,18 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: Build application (including ZKTeco bridge)
+        run: npm run build
+
+      - name: Verify update manifest publisher verification
+        shell: pwsh
+        run: |
+          npx electron-builder --win nsis --dir
+          $manifest = Get-Content dist/win-unpacked/resources/app-update.yml -Raw
+          if ($manifest -notmatch '(?m)^publisherName\s*:') {
+            throw 'app-update.yml has no publisherName: auto-update verification would be disabled.'
+          }
+
       - name: Verify migration inventory
         run: node scripts/check-migrations.mjs
 

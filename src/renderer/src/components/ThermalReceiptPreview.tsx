@@ -27,6 +27,7 @@ export function ThermalReceiptPreview({
   const [printing, setPrinting] = useState<boolean>(false)
   const [scale, setScale] = useState<number>(1)
   const iframeRef = useRef<HTMLIFrameElement>(null)
+  const heightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     if (initialWidth && initialWidth !== width) {
@@ -57,6 +58,7 @@ export function ThermalReceiptPreview({
 
     return () => {
       canceled = true
+      if (heightTimer.current) clearTimeout(heightTimer.current)
     }
   }, [data, width])
 
@@ -101,7 +103,8 @@ export function ThermalReceiptPreview({
       })
       if (loaded === images.length) updateHeight()
     }
-    setTimeout(updateHeight, 250)
+    if (heightTimer.current) clearTimeout(heightTimer.current)
+    heightTimer.current = setTimeout(updateHeight, 250)
   }
 
   const handlePrint = async (): Promise<void> => {

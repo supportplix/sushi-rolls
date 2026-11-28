@@ -119,7 +119,11 @@ Deno.serve(async (req) => {
       .maybeSingle()
     if (!target) return json({ error: 'USER_NOT_FOUND' }, 404)
     if (!canAssignRole(profile.role, target.role)) return json({ error: 'TARGET_NOT_MANAGEABLE' }, 403)
-    if (targetId === userData.user.id && body.is_active === false) {
+    if (body.is_active !== undefined && typeof body.is_active !== 'boolean') {
+      return json({ error: 'INVALID_IS_ACTIVE' }, 400)
+    }
+    const isActive = body.is_active as boolean | undefined
+    if (targetId === userData.user.id && isActive === false) {
       return json({ error: 'CANNOT_DEACTIVATE_SELF' }, 400)
     }
 
@@ -131,7 +135,7 @@ Deno.serve(async (req) => {
         if (!canAssignRole(profile.role, role)) return json({ error: 'ROLE_NOT_ASSIGNABLE' }, 403)
         patch.role = role
       }
-      if (body.is_active !== undefined) patch.is_active = Boolean(body.is_active)
+      if (isActive !== undefined) patch.is_active = isActive
       if (Object.keys(patch).length > 0) {
         const { error } = await admin.from('profiles').update(patch).eq('id', targetId)
         if (error) return json({ error: error.message }, 400)
@@ -142,11 +146,11 @@ Deno.serve(async (req) => {
         })
         if (error) return json({ error: error.message }, 400)
       }
-      if (body.is_active !== undefined) {
+      if (isActive !== undefined) {
         await admin.auth.admin.updateUserById(targetId, {
-          ban_duration: body.is_active ? 'none' : '876000h'
+          ban_duration: isActive ? 'none' : '876000h'
         })
-        if (body.is_active === false) {
+        if (isActive === false) {
           await admin.from('user_permissions').delete().eq('user_id', targetId)
         }
       }

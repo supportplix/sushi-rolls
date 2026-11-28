@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { Eye, EyeOff, Loader2, LockKeyhole, PlugZap } from 'lucide-react'
 import logo from '@/assets/logo-ui.png'
 import { useAuth } from '@/lib/auth'
+import { humanError } from '@/lib/errors'
 import { t } from '@/i18n'
 import { cn } from '@/lib/cn'
 import { Button, Field } from '@/components/ui/primitives'
@@ -53,6 +54,12 @@ export function Connect(): JSX.Element {
   const [key, setKey] = useState(config?.supabaseAnonKey ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(connectionError)
+
+  // retryBoot updates the context error after this component mounted; keep the
+  // visible banner in sync instead of showing a stale success state.
+  useEffect(() => {
+    if (connectionError) setError(connectionError)
+  }, [connectionError])
 
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
@@ -162,7 +169,7 @@ export function Connect(): JSX.Element {
 }
 
 export function SchemaGuide(): JSX.Element {
-  const { retryBoot } = useAuth()
+  const { retryBoot, connectionError } = useAuth()
   const [busy, setBusy] = useState(false)
   return (
     <Screen>
@@ -174,6 +181,11 @@ export function SchemaGuide(): JSX.Element {
           </div>
           <h1 className="text-lg font-black">{t('schema.title')}</h1>
           <p className="mt-1 text-[11px] leading-relaxed text-txt-faint">{t('schema.body')}</p>
+          {connectionError && (
+            <p className="mt-3 rounded-lg border border-brand-red/30 bg-brand-red/10 px-3 py-2 text-[11px] font-semibold leading-relaxed text-brand-redSoft">
+              {connectionError}
+            </p>
+          )}
           <Button
             className="mt-5 w-full"
             disabled={busy}
@@ -326,7 +338,7 @@ export function Setup(): JSX.Element {
         signErr = null
       }
       if (signErr) {
-        setError(signErr.message)
+        setError(humanError(signErr))
         return
       }
       if (!data.session) {
@@ -338,13 +350,15 @@ export function Setup(): JSX.Element {
         p_full_name: fullName.trim() || username.trim()
       })
       if (boot.error && !/ALREADY_SETUP/.test(boot.error.message)) {
-        setError(boot.error.message)
+        setError(humanError(boot.error))
         return
       }
       const ok = await completeSetup()
       if (!ok) {
         setError(t('setup.emailConfirm'))
       }
+    } catch (err) {
+      setError(humanError(err))
     } finally {
       setBusy(false)
     }

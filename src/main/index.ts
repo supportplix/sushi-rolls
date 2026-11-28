@@ -24,10 +24,6 @@ const isDev = !!process.env['ELECTRON_RENDERER_URL']
 const RENDERER_URL = process.env['ELECTRON_RENDERER_URL'] || ''
 const APP_ID = 'com.sushirolls.pos'
 
-// Non-printable hardware allowance (mm) reserved at each physical paper edge so
-// thermal printer margins never clip receipt content.
-const RECEIPT_SAFE_MARGIN_MM = 1.5
-
 if (isDev && process.env['SUSHI_CDP_PORT']) {
   app.commandLine.appendSwitch('remote-debugging-port', process.env['SUSHI_CDP_PORT'])
 }
@@ -44,7 +40,7 @@ const zktecoBridge = new ZkTecoBridgeManager((status) => {
 // the Supabase `settings` table; keeping dead copies here created a false
 // second source of truth.
 const configSchema = z.object({
-  supabaseUrl: z.string().max(300),
+  supabaseUrl: z.string().url().max(300),
   supabaseAnonKey: z.string().max(4000)
 })
 
@@ -124,6 +120,13 @@ function writeConfig(config: AppConfig): void {
   writeFileSync(configPath(), JSON.stringify(config, null, 2), 'utf-8')
 }
 
+/** Buffer.from silently ignores invalid base64; reject it before writing files. */
+function decodeBase64Strict(value: string): Buffer | null {
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(value) || value.length % 4 !== 0) return null
+  const decoded = Buffer.from(value, 'base64')
+  return decoded.toString('base64') === value ? decoded : null
+}
+
 function resourcePath(name: string): string {
   return join(app.getAppPath(), 'resources', name)
 }
@@ -167,7 +170,7 @@ function createWindow(hashRoute = ''): BrowserWindow {
   win.once('ready-to-show', () => win.show())
 
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) shell.openExternal(url)
+    if (url.startsWith('https://')) void shell.openExternal(url).catch((err) => console.error('[openExternal]', err))
     return { action: 'deny' }
   })
 
@@ -175,7 +178,7 @@ function createWindow(hashRoute = ''): BrowserWindow {
     const allowed = isDev ? url.startsWith(RENDERER_URL) : url.startsWith('file://')
     if (!allowed) {
       event.preventDefault()
-      if (url.startsWith('https://')) shell.openExternal(url)
+      if (url.startsWith('https://')) void shell.openExternal(url).catch((err) => console.error('[openExternal]', err))
     }
   })
 
@@ -278,8 +281,13 @@ ipcMain.handle('config:get', (): AppConfig | null => readConfig())
 ipcMain.handle('config:set', (_e, raw): { ok: boolean; error?: string } => {
   const parsed = configSchema.safeParse(raw)
   if (!parsed.success) return { ok: false, error: 'INVALID_CONFIG' }
-  writeConfig(parsed.data as AppConfig)
-  return { ok: true }
+  try {
+    writeConfig(parsed.data as AppConfig)
+    return { ok: true }
+  } catch (err) {
+    console.error('[config:set] write failed', err)
+    return { ok: false, error: 'WRITE_FAILED' }
+  }
 })
 
 ipcMain.handle('print:printers', async (): Promise<string[]> => {
@@ -371,7 +379,9 @@ ipcMain.handle('file:save', async (_e, raw): Promise<SaveResult> => {
       filters: args.filters
     })
     if (save.canceled || !save.filePath) return { ok: false, canceled: true }
-    writeFileSync(save.filePath, Buffer.from(args.dataBase64, 'base64'))
+    const decoded = decodeBase64Strict(args.dataBase64)
+    if (!decoded) return { ok: false, error: 'INVALID_BASE64' }
+    writeFileSync(save.filePath, decoded)
     return { ok: true, path: save.filePath }
   } catch (err) {
     return { ok: false, error: String(err) }
@@ -419,10 +429,15 @@ ipcMain.handle('app:open-kds', (): { ok: boolean } => {
   return { ok: true }
 })
 
-ipcMain.handle('app:open-external', (_e, url: unknown): { ok: boolean } => {
+ipcMain.handle('app:open-external', async (_e, url: unknown): Promise<{ ok: boolean }> => {
   if (typeof url === 'string' && url.startsWith('https://')) {
-    shell.openExternal(url)
-    return { ok: true }
+    try {
+      await shell.openExternal(url)
+      return { ok: true }
+    } catch (err) {
+      console.error('[openExternal]', err)
+      return { ok: false }
+    }
   }
   return { ok: false }
 })
@@ -505,10 +520,10 @@ if (!gotLock) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
-    }
+    const win = activeWindow()
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.focus()
   })
 
   app.whenReady().then(() => {
@@ -522,6 +537,7 @@ if (!gotLock) {
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
         mainWindow = createWindow()
+        mainWindow.on('closed', () => (mainWindow = null))
       }
     })
   })

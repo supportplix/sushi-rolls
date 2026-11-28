@@ -210,6 +210,6 @@ export interface SushiApi {
     state: () => Promise<UpdateStatus>
     check: () => Promise<UpdateStatus>
     install: () => Promise<{ ok: boolean; error?: string }>
-    onStatus: (callback: (status: UpdateStatus) => void) => void
+    onStatus: (callback: (status: UpdateStatus) => void) => () => void
   }
 }

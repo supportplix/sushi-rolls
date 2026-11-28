@@ -147,7 +147,7 @@ export default function TrashPage(): JSX.Element {
             {rows.map((row) => (
               <tr key={String(row.id)} className="border-b border-line-1/50">
                 <td className="p-3 font-semibold">{rowLabel(row)}</td>
-                <td className="direction-ltr p-3 text-left font-mono text-[10px] text-txt-faint">{String(row.id)}</td>
+                <td className="p-3 text-left font-mono text-[10px] text-txt-faint" dir="ltr">{String(row.id)}</td>
                 <td className="p-3">
                   <Button
                     variant="danger"
@@ -174,7 +174,7 @@ export default function TrashPage(): JSX.Element {
             <div key={batch.batch} className="flex items-center justify-between rounded-xl border border-line-1 bg-white/[0.02] px-3 py-2">
               <div className="min-w-0">
                 <div className="text-[11px] font-semibold">#{batch.batch} — {batch.tables.join(', ')}</div>
-                <div className="direction-ltr text-left text-[10px] text-txt-faint">{batch.deletedAt}</div>
+                <div className="text-left text-[10px] text-txt-faint" dir="ltr">{batch.deletedAt}</div>
               </div>
               <div className="flex items-center gap-2">
                 <Badge color={batch.restored ? '#D4AF37' : '#E54F4F'}>{batch.restored ? t('trash.restoredBadge') : t('trash.pendingBadge')}</Badge>

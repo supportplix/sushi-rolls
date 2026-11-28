@@ -59,27 +59,16 @@ namespace SushiRolls.ZkTeco
                         { "payload_hash", entry.PayloadHash }
                     });
                 }
-                Dictionary<string, object> response;
-                try
+                // Do NOT special-case HTTP 409 here: the Edge Function maps any
+                // unique violation (including apply_attendance_event) to 409, which
+                // does not prove every event in the batch was committed. The RPC is
+                // idempotent (on conflict do nothing), so retaining the events on
+                // any non-2xx response is safe and the retry heals the backlog.
+                var response = await PostAsync(config, "push_events", new Dictionary<string, object>
                 {
-                    response = await PostAsync(config, "push_events", new Dictionary<string, object>
-                    {
-                        { "action", "push_events" },
-                        { "events", batch }
-                    }, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception pushError)
-                {
-                    // Only an explicit duplicate/conflict from push_events means
-                    // "already committed". Matching a bare "409" could swallow an
-                    // unrelated error and permanently drop punches from the outbox.
-                    var detail = pushError.Message ?? "";
-                    if (!detail.Contains("push_events failed with HTTP 409") &&
-                        !detail.Contains("EVENT_OR_COMMAND_CONFLICT")) throw;
-                    outbox.MarkSyncedRange(pending.Take(count).Select(e => e.EventId));
-                    outbox.Compact();
-                    return;
-                }
+                    { "action", "push_events" },
+                    { "events", batch }
+                }, cancellationToken).ConfigureAwait(false);
                 if (!response.ContainsKey("ok") || !Convert.ToBoolean(response["ok"], CultureInfo.InvariantCulture))
                     throw new InvalidOperationException("device-sync rejected attendance events");
                 outbox.MarkSyncedRange(pending.Take(count).Select(e => e.EventId));
