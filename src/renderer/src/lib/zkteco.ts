@@ -134,7 +134,10 @@ export async function enrollFingerprintLive(
   db: SupabaseClient,
   employeeId: string,
   name: string,
-  timeoutSeconds = 300
+  // Keep the bridge's attendance poller paused for the shortest useful window.
+  // The employee registers from the device menu and confirms from the app; a
+  // long 5-minute watch delayed punches that happened during registration.
+  timeoutSeconds = 120
 ): Promise<string> {
   const { data: session } = await db.auth.getSession()
   const accessToken = session.session?.access_token

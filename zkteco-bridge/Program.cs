@@ -773,7 +773,9 @@ namespace SushiRolls.ZkTeco
                     };
                     var result = worker.ExecuteEnrollmentAsync(deviceUserId, Stop.Token).GetAwaiter().GetResult();
                     SetEnrollment(server, commandId, deviceUserId, result.Status, result.Error);
-                    if (result.Status == "enrolled") RefreshCounts(server, device);
+                    // Do not query the terminal right after a successful scan:
+                    // any SDK call while it shows the enrollment result kicks the
+                    // LX15 back to "Working". Counters refresh on the next poll.
                 }
             }
             catch (Exception ex)
@@ -866,7 +868,8 @@ namespace SushiRolls.ZkTeco
                         if (session.Enrolled)
                         {
                             SetEnrollment(server, commandId, deviceUserId, "enrolled", "fingerprint registered on the device");
-                            RefreshCounts(server, device);
+                            // No SDK call here: reading counters now would bump the
+                            // device out of its success screen into "Working".
                             return;
                         }
                         // A check that did not confirm the fingerprint yet; tell the UI

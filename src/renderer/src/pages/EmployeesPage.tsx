@@ -82,6 +82,21 @@ export default function EmployeesPage(): JSX.Element {
   }
   useEffect(() => () => { stopLiveWatchRef.current?.() }, [])
 
+  // Show the manual steps immediately: waiting for the first bridge status
+  // made the dialog sit on a spinner even though enrollment had started.
+  const beginLiveEnrollment = (employeeId: string, commandId: string): void => {
+    const initial = {
+      state: 'connected',
+      enrollmentCommandId: commandId,
+      enrollmentStatus: 'awaiting_scan',
+      enrollmentMessage: t('employees.enrollHint')
+    } as ZkTecoStatus
+    setLiveEnrollment({ employeeId, commandId, status: initial })
+    startLiveWatch(employeeId, commandId)
+    setEnrollmentCommandId(commandId)
+    setEnrollmentError(null)
+  }
+
   const isTerminalLiveStatus = (status: ZkTecoStatus | null): boolean => {
     const step = status?.enrollmentStatus
     return step === 'enrolled' || step === 'completed' || step === 'failed' || step === 'timed_out' || step === 'cancelled'
@@ -101,8 +116,23 @@ export default function EmployeesPage(): JSX.Element {
         return false
       }
       if (result.status === 'enrolled' || result.status === 'completed') {
+        // The bridge may not broadcast a fresh status for an on-demand check,
+        // so reflect the result locally to move the dialog to "completed".
+        setLiveEnrollment((prev) => prev
+          ? {
+              ...prev,
+              status: {
+                ...(prev.status ?? ({} as ZkTecoStatus)),
+                enrollmentStatus: result.status as ZkTecoStatus['enrollmentStatus'],
+                enrollmentMessage: 'fingerprint registered on the device'
+              } as ZkTecoStatus
+            }
+          : prev)
         if (!silent) toast.success(t('employees.enrollSuccess'))
         void employeeDevices.reload()
+        // Reading the device now also flushes any punches made during the
+        // enrollment watch; refresh immediately so they appear without waiting.
+        void attendance.reload()
         return true
       }
       if (!silent) toast.error(t('employees.enrollCheckFailed'))
@@ -351,12 +381,7 @@ export default function EmployeesPage(): JSX.Element {
       if (action === 'enroll') {
         const employee = (list.data ?? []).find((item) => item.id === employeeId)
         const commandId = await enrollFingerprintLive(db, employeeId, employee?.full_name ?? 'Employee')
-        setLiveEnrollment({ employeeId, commandId, status: null })
-        startLiveWatch(employeeId, commandId)
-        // The progress dialog reads the command row: without its id every
-        // state collapsed to "preparing" and the live steps never rendered.
-        setEnrollmentCommandId(commandId)
-        setEnrollmentError(null)
+        beginLiveEnrollment(employeeId, commandId)
         setEnrollmentTarget({ id: employeeId, full_name: employee?.full_name ?? '' })
         toast.success(t('employees.deviceAdded'))
       } else {
@@ -406,10 +431,7 @@ export default function EmployeesPage(): JSX.Element {
           if (form.id) await enqueueEmployeeCommand(db, employeeId, 'update_user', `update-${employeeId}-${Date.now()}`)
           else {
             const commandId = await enrollFingerprintLive(db, employeeId, form.full_name.trim())
-            setLiveEnrollment({ employeeId, commandId, status: null })
-            startLiveWatch(employeeId, commandId)
-            setEnrollmentCommandId(commandId)
-            setEnrollmentError(null)
+            beginLiveEnrollment(employeeId, commandId)
             enrolledNew = true
           }
         } catch (zkError) {
@@ -505,8 +527,29 @@ export default function EmployeesPage(): JSX.Element {
               </p>
             )}
           </div>
-          {(enrollmentState === 'preparing' || enrollmentState === 'pending') && (
+          {enrollmentState === 'preparing' && (
             <Loader2 className="h-4 w-4 animate-spin text-brand-gold" aria-label={t('employees.enrollBusy')} />
+          )}
+          {(enrollmentState === 'pending' || enrollmentState === 'scanning') && (
+            <div className="w-full space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-right">
+              <p className="text-[11px] font-bold text-brand-gold">{t('employees.enrollManualTitle')}</p>
+              <ol className="list-inside list-decimal space-y-1 text-[11px] leading-5 text-txt-dim">
+                <li>{t('employees.enrollStep1')}</li>
+                <li>{t('employees.enrollStep2', { id: live?.status?.enrollmentDeviceUserId ?? '—' })}</li>
+                <li>{t('employees.enrollStep3')}</li>
+                <li>{t('employees.enrollStep4')}</li>
+              </ol>
+              <Button
+                className="w-full"
+                disabled={checkingEnrollment || !liveEnrollment?.commandId}
+                icon={checkingEnrollment ? <Loader2 className="h-4 w-4 animate-spin" /> : <Fingerprint className="h-4 w-4" />}
+                onClick={() => {
+                  if (liveEnrollment?.commandId) void runLiveCheck(liveEnrollment.commandId)
+                }}
+              >
+                {t('employees.enrollCheck')}
+              </Button>
+            </div>
           )}
         </div>
       </Dialog>
