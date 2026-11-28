@@ -3,6 +3,7 @@ import { CalendarCheck, CheckCircle2, CircleAlert, Clock4, Fingerprint, Link2, L
 import { useAuth, useDb } from '@/lib/auth'
 import { useAsync, useRealtimeRefresh } from '@/lib/hooks'
 import { humanError } from '@/lib/errors'
+import { enrollmentUiState } from '@/lib/enrollment'
 import { fmtDate, fmtDateTime, money, num, parseNum, startOfDay, toISODate } from '@/lib/format'
 import type { Attendance, Employee, Profile } from '@/lib/types'
 import { t } from '@/i18n'
@@ -435,19 +436,19 @@ export default function EmployeesPage(): JSX.Element {
   }
 
   const enrollmentCommand = commands.data?.find((command) => command.id === enrollmentCommandId) ?? null
-  const enrollmentState = enrollmentError
-    ? 'error'
-    : !enrollmentCommandId || !enrollmentCommand
-      ? 'preparing'
-      : enrollmentCommand.status === 'pending'
-        ? 'pending'
-        : enrollmentCommand.status === 'processing'
-          ? 'scanning'
-          : enrollmentCommand.status === 'completed'
-            ? 'completed'
-            : enrollmentCommand.status === 'failed' || enrollmentCommand.status === 'cancelled'
-              ? 'error'
-              : 'pending'
+  // Live watch enrollments get a bridge-local command id that is intentionally
+  // never written to device_commands. Waiting for that DB row kept the dialog
+  // stuck on "preparing" forever, even after a successful registration.
+  const live = liveEnrollment
+  const liveStep = live && live.employeeId === enrollmentTarget?.id
+    ? live.status?.enrollmentStatus ?? null
+    : null
+  const enrollmentState = enrollmentUiState({
+    error: enrollmentError,
+    liveStep,
+    commandStatus: enrollmentCommand?.status ?? null,
+    hasCommand: !!enrollmentCommandId && !!enrollmentCommand
+  })
 
   return (
     <div>
