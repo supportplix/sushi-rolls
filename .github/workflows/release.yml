@@ -45,12 +45,19 @@ jobs:
 
       - name: Verify update manifest publisher verification
         shell: pwsh
+        env:
+          SUSHI_UNSIGNED_RELEASE: 'true'
         run: |
           # --publish never: CI has no GH_TOKEN here; a tag push otherwise makes
           # electron-builder try to upload artifacts and fail the whole job.
+          # Unsigned CI build: the update manifest must not claim a publisher.
           npx electron-builder --win nsis --dir --publish never
           $manifest = Get-Content dist/win-unpacked/resources/app-update.yml -Raw
-          if ($manifest -notmatch '(?m)^publisherName\s*:') {
+          if ($env:SUSHI_UNSIGNED_RELEASE -eq 'true') {
+            if ($manifest -match '(?m)^publisherName\s*:') {
+              throw 'Unsigned build must not ship a manifest that claims a publisherName.'
+            }
+          } elseif ($manifest -notmatch '(?m)^publisherName\s*:') {
             throw 'app-update.yml has no publisherName: auto-update verification would be disabled.'
           }
 
