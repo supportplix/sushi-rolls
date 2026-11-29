@@ -89,43 +89,6 @@ export async function enqueueEmployeeCommand(
   return commandId
 }
 
-export async function startEnrollment(db: SupabaseClient, employeeId: string): Promise<string> {
-  const deviceStatus = await api.zkteco.health()
-  if (deviceStatus.state !== 'connected') {
-    throw new Error(deviceStatus.message ?? 'DEVICE_NOT_CONNECTED')
-  }
-
-  const createKey = `create-${employeeId}-${Date.now()}`
-  const createCommandId = await enqueueEmployeeCommand(db, employeeId, 'create_user', createKey)
-  await waitForDeviceCommand(db, createCommandId, false)
-
-  return enqueueEmployeeCommand(db, employeeId, 'start_enrollment', `enroll-${employeeId}-${Date.now()}`)
-}
-
-async function waitForDeviceCommand(
-  db: SupabaseClient,
-  commandId: string,
-  waitForProcessing: boolean
-): Promise<void> {
-  const deadline = Date.now() + 30_000
-  while (Date.now() < deadline) {
-    const { data: command, error } = await db
-      .from('device_commands')
-      .select('status,last_error')
-      .eq('id', commandId)
-      .maybeSingle()
-    if (error) throw error
-    if (!command) throw new Error('DEVICE_COMMAND_NOT_FOUND')
-    if (command.status === 'failed' || command.status === 'timed_out') {
-      throw new Error(command.last_error ?? 'DEVICE_COMMAND_FAILED')
-    }
-    if (command.status === 'completed' || (waitForProcessing && command.status === 'processing')) return
-    await new Promise((resolve) => setTimeout(resolve, 500))
-  }
-
-  throw new Error(waitForProcessing ? 'DEVICE_COMMAND_NOT_DISPATCHED' : 'DEVICE_COMMAND_TIMEOUT')
-}
-
 /**
  * Starts fingerprint enrollment directly on the connected LX15 and returns the
  * command id used to stream every step back to the UI through zkteco:status.

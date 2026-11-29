@@ -13,9 +13,9 @@ import {
   createDeviceToken,
   createOrRotateDevice,
   deleteEmployeeWithDevice,
+  enqueueEmployeeCommand,
   hashDeviceToken,
   listEmployeeDevices,
-  startEnrollment,
   type AttendanceDevice
 } from '../src/renderer/src/lib/zkteco'
 import { api } from '../src/renderer/src/lib/ipc'
@@ -96,12 +96,6 @@ describe('ZKTeco renderer client', () => {
     expect(order).toHaveBeenCalledWith('id')
   })
 
-  it('creates the device user before starting enrollment', async () => {
-    const db = fakeDb()
-    await startEnrollment(db as never, 'employee-1')
-    expect(db.rpc.mock.calls.map((call) => call[1].p_type)).toEqual(['create_user', 'start_enrollment'])
-  })
-
   it('stores only the token hash and configures the bridge with the plaintext token', async () => {
     const db = fakeDb()
     const existing = null
@@ -171,6 +165,8 @@ describe('ZKTeco renderer client', () => {
   it('reports a clear error when the ZKTeco command RPC is missing', async () => {
     const db = fakeDb()
     db.rpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'function missing' } })
-    await expect(startEnrollment(db as never, 'employee-1')).rejects.toThrow('ZKTECO_SCHEMA_NOT_DEPLOYED')
+    await expect(
+      enqueueEmployeeCommand(db as never, 'employee-1', 'delete_user', 'delete-1')
+    ).rejects.toThrow('ZKTECO_SCHEMA_NOT_DEPLOYED')
   })
 })
