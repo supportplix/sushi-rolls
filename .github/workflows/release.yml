@@ -122,12 +122,35 @@ jobs:
       - name: Build application
         run: npm run build
 
-      - name: Build and publish release
-        run: npx electron-builder --win nsis --publish always
+      - name: Build Windows installer
+        run: npx electron-builder --win nsis --publish never
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           # afterPack removes publisherName from app-update.yml for unsigned
           # builds, matching the update behaviour of v1.0.30.
           SUSHI_UNSIGNED_RELEASE: ${{ steps.signing.outputs.signed == 'false' && 'true' || '' }}
+
+      # electron-builder 26 publishes the installer and its .blockmap as two
+      # separate GitHub releases for the same tag. electron-updater only looks
+      # for the blockmap next to latest.yml, so every update fell back to a full
+      # ~150 MB download. Publish one release and upload every updater file into
+      # it together.
+      - name: Publish release assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          gh release view $tag --json tagName *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title $tag --generate-notes
+            if ($LASTEXITCODE -ne 0) { throw "gh release create $tag failed" }
+          }
+          $assets = @(
+            Get-ChildItem -LiteralPath dist -File |
+              Where-Object { $_.Name -like 'SUSHI-ROLLS-Setup-*.exe' -or $_.Name -like '*.blockmap' -or $_.Name -eq 'latest.yml' }
+          )
+          if ($assets.Count -lt 3) { throw "expected installer, blockmap and latest.yml in dist, found $($assets.Count)" }
+          gh release upload $tag $assets.FullName --clobber
+          if ($LASTEXITCODE -ne 0) { throw "gh release upload $tag failed" }
