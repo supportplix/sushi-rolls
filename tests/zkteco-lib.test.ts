@@ -137,15 +137,18 @@ describe('ZKTeco renderer client', () => {
 
   it('deletes the device user before soft-deleting an enrolled employee', async () => {
     const db = fakeDeleteDb(true, { status: 'completed', last_error: null })
-    await deleteEmployeeWithDevice(db as never, 'employee-1')
+    await expect(deleteEmployeeWithDevice(db as never, 'employee-1')).resolves.toEqual({ device: 'done' })
     expect(db.rpc).toHaveBeenCalledWith('zkteco_enroll_employee', expect.objectContaining({ p_type: 'delete_user' }))
     expect(db.deleteEmployee).toHaveBeenCalledWith({ is_active: false }, 'employee-1')
   })
 
-  it('keeps the employee when device-user deletion fails', async () => {
+  it('still deactivates the employee when the terminal rejects the delete', async () => {
+    // Enqueueing delete_user already disables the device mapping, so a residual
+    // fingerprint can no longer create attendance. Blocking the employee delete
+    // on an offline terminal only left a 30-second frozen dialog.
     const db = fakeDeleteDb(true, { status: 'failed', last_error: 'device busy' })
-    await expect(deleteEmployeeWithDevice(db as never, 'employee-1')).rejects.toThrow('device busy')
-    expect(db.deleteEmployee).not.toHaveBeenCalled()
+    await expect(deleteEmployeeWithDevice(db as never, 'employee-1')).resolves.toEqual({ device: 'failed' })
+    expect(db.deleteEmployee).toHaveBeenCalledWith({ is_active: false }, 'employee-1')
   })
 
   it('soft-deletes employees that have no device mapping without queuing a command', async () => {

@@ -410,6 +410,9 @@ function UpdatePanel({ version }: { version: string }): JSX.Element {
   const checking = update.state === 'checking'
   const downloading = update.state === 'downloading' || update.state === 'available'
   const downloaded = update.state === 'downloaded'
+  const megabytes = (bytes?: number): string =>
+    typeof bytes === 'number' && bytes > 0 ? `${Math.round(bytes / 1048576)} MB` : ''
+  const speed = update.bytesPerSecond ? `${(update.bytesPerSecond / 1048576).toFixed(1)} MB/s` : ''
 
   const statuses = {
     idle: { icon: <RefreshCw className="h-4 w-4" />, tone: 'dim', title: t('updates.idleTitle'), hint: t('updates.idleHint') },
@@ -452,9 +455,9 @@ function UpdatePanel({ version }: { version: string }): JSX.Element {
             <div className="mt-0.5 text-[11px] leading-relaxed text-txt-faint">{current.hint}</div>
             {downloading && (
               <div className="mt-3">
-                <div className="mb-1 flex items-center justify-between text-[10px] text-txt-faint">
-                  <span>{update.version ? `v${update.version}` : ''}</span>
-                  <span>{percent}%</span>
+                <div className="mb-1 flex items-center justify-between gap-2 text-[10px] text-txt-faint">
+                  <span>{[update.version ? `v${update.version}` : '', megabytes(update.total)].filter(Boolean).join(' · ')}</span>
+                  <span>{[speed, `${percent}%`].filter(Boolean).join(' · ')}</span>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
                   <div className="h-full rounded-full bg-brand-gold transition-all duration-500" style={{ width: `${Math.max(2, percent)}%` }} />

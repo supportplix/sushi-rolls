@@ -182,7 +182,20 @@ export function watchLiveEnrollment(
   })
 }
 
-export async function deleteEmployeeWithDevice(db: SupabaseClient, employeeId: string): Promise<void> {
+export type EmployeeDeviceDelete = 'none' | 'done' | 'pending' | 'failed'
+
+/**
+ * Deactivates an employee and asks the bridge to remove their fingerprint.
+ *
+ * The device command is asynchronous. This used to poll for up to 30 seconds
+ * and then throw, so deleting an employee with an offline terminal felt frozen
+ * and the employee was never deactivated. Wait briefly for a healthy bridge,
+ * then leave the command queued and finish the deletion regardless.
+ */
+export async function deleteEmployeeWithDevice(
+  db: SupabaseClient,
+  employeeId: string
+): Promise<{ device: EmployeeDeviceDelete }> {
   const { data: mapping, error: mappingError } = await db
     .from('employee_devices')
     .select('id')
@@ -190,31 +203,42 @@ export async function deleteEmployeeWithDevice(db: SupabaseClient, employeeId: s
     .maybeSingle()
   if (mappingError && !isMissingZktecoTable(mappingError)) throw mappingError
 
+  let device: EmployeeDeviceDelete = 'none'
   if (mapping) {
-    const commandId = await enqueueEmployeeCommand(db, employeeId, 'delete_user', `delete-${employeeId}-${Date.now()}`)
-    if (!commandId) throw new Error('DEVICE_DELETE_COMMAND_MISSING')
-    let completed = false
-    for (let attempt = 0; attempt < 60; attempt += 1) {
-      const { data: command, error } = await db
-        .from('device_commands')
-        .select('status,last_error')
-        .eq('id', commandId)
-        .maybeSingle()
-      if (error) throw error
-      if (command?.status === 'completed') {
-        completed = true
-        break
+    device = 'pending'
+    try {
+      const commandId = await enqueueEmployeeCommand(db, employeeId, 'delete_user', `delete-${employeeId}-${Date.now()}`)
+      if (commandId) {
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          const { data: command, error } = await db
+            .from('device_commands')
+            .select('status')
+            .eq('id', commandId)
+            .maybeSingle()
+          if (error) throw error
+          if (command?.status === 'completed') {
+            device = 'done'
+            break
+          }
+          if (command?.status === 'failed') {
+            device = 'failed'
+            break
+          }
+          await new Promise((resolve) => setTimeout(resolve, 500))
+        }
       }
-      if (command?.status === 'failed') throw new Error(command.last_error ?? 'DEVICE_DELETE_FAILED')
-      await new Promise((resolve) => setTimeout(resolve, 500))
+    } catch (err) {
+      // Device cleanup must never block deactivating the employee.
+      console.warn('[zkteco] device delete command failed:', err)
+      device = 'failed'
     }
-    if (!completed) throw new Error('DEVICE_DELETE_TIMEOUT')
   }
 
   // Soft-delete: the device user is removed, but attendance/payroll history is
   // kept (the attendance FK is ON DELETE RESTRICT since 20261128120000).
   const { error } = await db.from('employees').update({ is_active: false }).eq('id', employeeId)
   if (error) throw error
+  return { device }
 }
 
 export async function updateDevice(

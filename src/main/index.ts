@@ -495,7 +495,15 @@ function setupAutoUpdates(): void {
   autoUpdater.autoInstallOnAppQuit = false
   autoUpdater.on('checking-for-update', () => setUpdateStatus({ state: 'checking' }))
   autoUpdater.on('update-available', (info) => setUpdateStatus({ state: 'available', version: info.version }))
-  autoUpdater.on('download-progress', (p) => setUpdateStatus({ state: 'downloading', percent: Math.round(p.percent) }))
+  autoUpdater.on('download-progress', (p) =>
+    setUpdateStatus({
+      state: 'downloading',
+      percent: Math.round(p.percent),
+      bytesPerSecond: Math.round(p.bytesPerSecond),
+      transferred: Math.round(p.transferred),
+      total: Math.round(p.total)
+    })
+  )
   autoUpdater.on('update-not-available', () => setUpdateStatus({ state: 'up-to-date' }))
   autoUpdater.on('update-downloaded', (info) => {
     setUpdateStatus({ state: 'downloaded', version: info.version, percent: 100 })
@@ -520,8 +528,10 @@ function setupAutoUpdates(): void {
     console.error('[updates]', err?.message ?? err)
     setUpdateStatus({ state: 'error' })
   })
-  setTimeout(checkForUpdates, 6000)
-  setInterval(checkForUpdates, 4 * 60 * 60 * 1000)
+  // A new release used to take up to four hours to be noticed. Fifteen minutes
+  // keeps a POS terminal current without hammering the release API.
+  setTimeout(checkForUpdates, 3000)
+  setInterval(checkForUpdates, 15 * 60 * 1000)
 }
 
 ipcMain.handle('updates:state', (): UpdateStatus => updateStatus)
@@ -532,7 +542,9 @@ ipcMain.handle('updates:check', (): UpdateStatus => {
 ipcMain.handle('updates:install', (): { ok: boolean; error?: string } => {
   if (!app.isPackaged) return { ok: false, error: 'DEV' }
   if (updateStatus.state !== 'downloaded') return { ok: false, error: 'NOT_READY' }
-  setImmediate(() => autoUpdater.quitAndInstall())
+  // Silent install avoids a second installer wizard (and its close-app prompt)
+  // after the user already confirmed the restart here.
+  setImmediate(() => autoUpdater.quitAndInstall(true, true))
   return { ok: true }
 })
 
@@ -563,7 +575,16 @@ if (!gotLock) {
     })
   })
 
-  app.on('before-quit', () => zktecoBridge.stop())
+  let quitting = false
+  app.on('before-quit', () => {
+    zktecoBridge.stop()
+    if (quitting) return
+    quitting = true
+    // The NSIS installer waits for this process to exit. If a window or socket
+    // teardown stalls, force the exit instead of leaving the installer on its
+    // "close the app manually" retry dialog.
+    setTimeout(() => app.exit(0), 4000)
+  })
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()

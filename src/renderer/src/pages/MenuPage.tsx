@@ -381,7 +381,8 @@ export default function MenuPage(): JSX.Element {
           const idx = deleteTarget.image.indexOf(marker)
           if (idx >= 0) {
             const path = decodeURIComponent(deleteTarget.image.slice(idx + marker.length).split('?')[0])
-            await db.storage.from('product-images').remove([path])
+            // Best-effort: a slow Storage round trip must not delay the delete.
+            void db.storage.from('product-images').remove([path]).catch(() => undefined)
           }
         }
       } else if (deleteTarget.kind === 'category') {

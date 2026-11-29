@@ -101,6 +101,10 @@ export interface UpdateStatus {
   currentVersion: string
   version?: string
   percent?: number
+  /** Live download speed so a slow connection does not look like a stuck update. */
+  bytesPerSecond?: number
+  transferred?: number
+  total?: number
 }
 
 export type ZkTecoConnectionState =

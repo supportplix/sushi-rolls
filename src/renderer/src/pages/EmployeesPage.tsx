@@ -57,6 +57,7 @@ export default function EmployeesPage(): JSX.Element {
   })
   const [saving, setSaving] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [deletingEmployee, setDeletingEmployee] = useState(false)
   const [zkBusy, setZkBusy] = useState<string | null>(null)
   const [liveEnrollment, setLiveEnrollment] = useState<{ employeeId: string; commandId: string; status: ZkTecoStatus | null } | null>(null)
   const liveEnrollmentRef = useRef<{ employeeId: string; commandId: string; status: ZkTecoStatus | null } | null>(null)
@@ -840,15 +841,22 @@ export default function EmployeesPage(): JSX.Element {
         title={t('common.delete')}
         message={t('employees.deleteConfirm')}
         confirmLabel={t('common.delete')}
+        loading={deletingEmployee}
         onConfirm={async () => {
-          if (!deleteTarget) return
+          if (!deleteTarget || deletingEmployee) return
+          setDeletingEmployee(true)
           try {
-            await deleteEmployeeWithDevice(db, deleteTarget.id)
+            const res = await deleteEmployeeWithDevice(db, deleteTarget.id)
             toast.success(t('common.deleted'))
+            if (res.device === 'pending' || res.device === 'failed') {
+              toast.info(t('employees.deviceDeletePending'))
+            }
             setDeleteTarget(null)
             void list.reload()
           } catch (err) {
             toast.error(humanError(err))
+          } finally {
+            setDeletingEmployee(false)
           }
         }}
       />

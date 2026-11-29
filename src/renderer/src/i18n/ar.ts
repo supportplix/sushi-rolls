@@ -905,6 +905,7 @@ export const ar = {
   // Employees / fingerprint enrollment
   'employees.deviceAdded': 'تمت إضافة الموظف على الجهاز — سجّل البصمة من الجهاز والمتابعة لايف',
   'employees.deviceDeleteSent': 'تم إرسال أمر الحذف من الجهاز',
+  'employees.deviceDeletePending': 'تم تعطيل الموظف. حذف البصمة من الجهاز هيكتمل أول ما الجهاز يرجع متصل.',
   'employees.saveEnrollFailed': 'تم حفظ الموظف، لكن تعذر تجهيز البصمة: {message}',
   'employees.enrollSuccess': 'تم تسجيل البصمة بنجاح',
   'employees.enrollCheckFailed': 'لم يتم تسجيل بصمة جديدة — تأكد أن الموظف سجّل البصمة من قائمة الجهاز ثم أعد التحقق',
