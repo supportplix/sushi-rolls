@@ -5,7 +5,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$exe = Join-Path $PSScriptRoot 'bin\ZkTecoBridge.exe'
+# Prefer the ProgramData copy so a logon agent never locks files inside the
+# app install folder (that made app upgrades fail to uninstall the old version).
+$exe = 'C:\ProgramData\SUSHI ROLLS\zkteco\ZkTecoBridge.exe'
+if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+    $exe = Join-Path $PSScriptRoot 'bin\ZkTecoBridge.exe'
+}
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
     $exe = Join-Path $PSScriptRoot 'ZkTecoBridge.exe'
 }

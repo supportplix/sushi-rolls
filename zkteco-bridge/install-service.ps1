@@ -7,13 +7,21 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $serviceName = 'SushiRolls.ZkTeco'
-$exe = Join-Path $PSScriptRoot 'bin\ZkTecoBridge.exe'
-if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
-    $exe = Join-Path $PSScriptRoot 'ZkTecoBridge.exe'
+$sourceExe = Join-Path $PSScriptRoot 'bin\ZkTecoBridge.exe'
+if (-not (Test-Path -LiteralPath $sourceExe -PathType Leaf)) {
+    $sourceExe = Join-Path $PSScriptRoot 'ZkTecoBridge.exe'
 }
-if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
-    throw "Bridge executable not found: $exe"
+if (-not (Test-Path -LiteralPath $sourceExe -PathType Leaf)) {
+    throw "Bridge executable not found: $sourceExe"
 }
+
+# The LocalSystem service must not run from the app install folder. App
+# upgrades replace that folder, and a running service locks its own EXE, which
+# made the old-version uninstaller fail with "Failed to uninstall old
+# application files" (exit code 2). ProgramData also holds bridge.json, so the
+# device token and timezone survive moving the binary.
+$serviceDir = 'C:\ProgramData\SUSHI ROLLS\zkteco'
+$exe = Join-Path $serviceDir 'ZkTecoBridge.exe'
 
 function Invoke-Icacls([string[]]$Arguments) {
     $output = & icacls.exe @Arguments 2>&1
@@ -23,14 +31,14 @@ function Invoke-Icacls([string[]]$Arguments) {
     }
 }
 
-function Assert-SignedBridgeBinary {
+function Assert-SignedBridgeBinary([string]$BinaryPath) {
     # This EXE runs as LocalSystem, so a tampered binary would be a local
     # privilege escalation. A *corrupt/invalid* signature must fail closed.
     # An unsigned build is allowed with a warning: Authenticode is not available
     # in this project yet, and blocking it would make the fingerprint service
     # impossible to start. The directory/binary ACL hardening below is the
     # primary mitigation and applies in both cases.
-    $signature = Get-AuthenticodeSignature -LiteralPath $exe
+    $signature = Get-AuthenticodeSignature -LiteralPath $BinaryPath
     $status = if ($null -eq $signature) { 'Unknown' } else { $signature.Status.ToString() }
     if ($null -eq $signature -or $signature.Status -eq [System.Management.Automation.SignatureStatus]::Invalid -or $signature.Status -eq [System.Management.Automation.SignatureStatus]::NotTrusted -or $signature.Status -eq [System.Management.Automation.SignatureStatus]::Unknown) {
         throw "Refusing to install ZkTecoBridge.exe: Authenticode status is '$status'. A tampered or untrusted binary cannot run as LocalSystem."
@@ -50,15 +58,9 @@ function Protect-BridgeDirectory([string]$Directory) {
 }
 
 function Protect-BridgeBinary {
-    $exeDirectory = Split-Path -Parent $exe
-    $installRoot = $exeDirectory
-    if ([string]::Equals([IO.Path]::GetFileName($exeDirectory), 'bin', [StringComparison]::OrdinalIgnoreCase)) {
-        $installRoot = Split-Path -Parent $exeDirectory
-    }
-    Protect-BridgeDirectory $installRoot
-    if (-not [string]::Equals($installRoot, $exeDirectory, [StringComparison]::OrdinalIgnoreCase)) {
-        Protect-BridgeDirectory $exeDirectory
-    }
+    # Only the ProgramData copy is hardened. Locking the app install folder
+    # would also block the per-user uninstaller from deleting it.
+    Protect-BridgeDirectory $serviceDir
     Invoke-Icacls @($exe, '/inheritance:r')
     Invoke-Icacls @($exe, '/remove:g', '*S-1-5-32-545', '*S-1-5-11')
     Invoke-Icacls @($exe, '/grant:r', '*S-1-5-32-544:F', '*S-1-5-18:F', '*S-1-5-32-545:RX', '*S-1-5-11:RX')
@@ -126,17 +128,34 @@ switch ($Action) {
     'install' {
         # Fail closed before create/config: only a signed binary may become a
         # LocalSystem service, and its install tree must not be user-writable.
-        Assert-SignedBridgeBinary
+        Assert-SignedBridgeBinary $sourceExe
+        # Stop first: a running service keeps the old ProgramData executable
+        # mapped, and the app folder may still be the old install location.
+        Stop-BridgeService
+        New-Item -ItemType Directory -Force -Path $serviceDir | Out-Null
+        Copy-Item -LiteralPath $sourceExe -Destination $exe -Force
+        Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.dll' -File | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $serviceDir $_.Name) -Force
+        }
+        Assert-SignedBridgeBinary $exe
         Protect-BridgeBinary
-        $binPath = '\"' + $exe + '\" --service'
-        if ((Get-ServiceState) -eq 'absent') {
-            Invoke-ScLine ('sc.exe create ' + $serviceName + ' binPath= "' + $binPath + '" start= auto DisplayName= SUSHI ROLLS ZKTeco LX15 Attendance')
+        # Paths contain spaces, and sc.exe's own command line parser rejects the
+        # escaped quotes cmd.exe produces for them. New-Service / CIM take the
+        # path as a plain string and write a correctly quoted service entry.
+        $binPath = '"' + $exe + '" --service'
+        $existingService = Get-CimInstance Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
+        if (-not $existingService) {
+            New-Service -Name $serviceName -BinaryPathName $binPath -StartupType Automatic -DisplayName 'SUSHI ROLLS ZKTeco LX15 Attendance' | Out-Null
         }
         else {
             # A running service keeps the old executable mapped. Stop it first so
             # an app update takes effect, then rewrite the path and restart.
             Stop-BridgeService
-            Invoke-ScLine ('sc.exe config ' + $serviceName + ' binPath= "' + $binPath + '" start= auto')
+            Invoke-CimMethod -InputObject $existingService -MethodName Change -Arguments @{
+                PathName = $binPath
+                StartMode = 'Automatic'
+                DisplayName = 'SUSHI ROLLS ZKTeco LX15 Attendance'
+            } | Out-Null
         }
         # Restart the bridge automatically if it ever crashes.
         Invoke-ScLine ('sc.exe failure ' + $serviceName + ' reset= 86400 actions= restart/5000/restart/10000/restart/30000')
