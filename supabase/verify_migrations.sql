@@ -79,6 +79,11 @@ with expected(label, present) as (
       and pg_get_functiondef(p.oid) like '%''order_item_extras''%'
       and pg_get_functiondef(p.oid) like '%''audit_logs''%'
   )
+  -- 20261129120000 device user IDs start at 1
+  union all select '20261129120000: device user ids start at 1', exists (
+    select 1 from pg_proc p where p.oid = to_regprocedure('public.zkteco_reserve_device_user(uuid)')
+      and pg_get_functiondef(p.oid) like '%coalesce(max(reserved_id), 0)%'
+  )
 )
 select label, case when present then 'OK' else 'MISSING' end as status
 from expected
