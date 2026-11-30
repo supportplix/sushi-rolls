@@ -839,7 +839,8 @@ export const ar = {
   'error.SERVICE_EXIT': 'فشل أمر خدمة البصمة (رمز الخروج {code})',
 
   'menu.recipeLoadFailed': 'تعذر تحميل الوصفة — أعد فتح الصنف قبل الحفظ',
-  'settings.restoreDoneSummary': 'تمت الاستعادة ({rows} صف)',
+  'settings.restoreDoneSummary': 'تمت الاستعادة ({rows} صف — {renumbered} أوردر اتغير رقمه اليومي)',
+  'settings.restoreDoneRows': 'تمت الاستعادة ({rows} صف)',
 
   'common.next': 'التالي',
   'common.prev': 'السابق',

@@ -372,10 +372,14 @@ export default function SettingsPage(): JSX.Element {
           try {
             const res = await importBackup(db)
             if (res.ok) {
+              const rows = res.summary?.rows_upserted
+              const renumbered = res.summary?.daily_numbers_reassigned
               toast.success(
-                res.summary?.rows_upserted != null
-                  ? t('settings.restoreDoneSummary', { rows: res.summary.rows_upserted })
-                  : t('settings.restoreDone')
+                rows != null && renumbered != null
+                  ? t('settings.restoreDoneSummary', { rows, renumbered })
+                  : rows != null
+                    ? t('settings.restoreDoneRows', { rows })
+                    : t('settings.restoreDone')
               )
               await refreshSettings()
             } else if (!res.canceled) {
