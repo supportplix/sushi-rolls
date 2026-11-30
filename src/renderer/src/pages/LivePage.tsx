@@ -12,6 +12,7 @@ import {
   TriangleAlert
 } from 'lucide-react'
 import { useDb } from '@/lib/auth'
+import { isMissingColumn } from '@/lib/errors'
 import { useAsync, useNow, useRealtimeRefresh } from '@/lib/hooks'
 import { elapsedSince, fmtTime, money, num, orderNo, rangeFor } from '@/lib/format'
 import type { Order, RTable } from '@/lib/types'
@@ -63,9 +64,23 @@ export default function LivePage(): JSX.Element {
     return data as DashboardMini
   }, [db])
 
+  // daily_number comes with the 20261130 migration. Until that is applied the
+  // kitchen list must keep loading with the internal number instead of failing.
+  const fetchKitchen = (withDailyNumber: boolean) =>
+    db
+      .from('orders')
+      .select(
+        withDailyNumber
+          ? 'id, order_number, daily_number, status, created_at'
+          : 'id, order_number, status, created_at'
+      )
+      .in('status', ['sent_to_kitchen', 'preparing', 'ready'])
+      .order('created_at', { ascending: true })
+      .limit(50)
+
   const live = useAsync(async () => {
     const { from } = rangeFor('today')
-    const [ordersRes, tablesRes, kitchenRes] = await Promise.all([
+    const [ordersRes, tablesRes, kitchenWithDaily] = await Promise.all([
       db
         .from('orders')
         .select('*, restaurant_tables(number), order_items(count)')
@@ -73,20 +88,24 @@ export default function LivePage(): JSX.Element {
         .order('created_at', { ascending: false })
         .limit(14),
       db.from('restaurant_tables').select('id, number, zone, status').order('number'),
-      db
-        .from('orders')
-        .select('id, order_number, daily_number, status, created_at')
-        .in('status', ['sent_to_kitchen', 'preparing', 'ready'])
-        .order('created_at', { ascending: true })
-        .limit(50)
+      fetchKitchen(true)
     ])
+    const kitchenRes = isMissingColumn(kitchenWithDaily.error)
+      ? await fetchKitchen(false)
+      : kitchenWithDaily
     if (ordersRes.error) throw ordersRes.error
     if (tablesRes.error) throw tablesRes.error
     if (kitchenRes.error) throw kitchenRes.error
     return {
       orders: (ordersRes.data ?? []) as unknown as LiveOrder[],
       tables: (tablesRes.data ?? []) as RTable[],
-      kitchen: (kitchenRes.data ?? []) as { id: string; order_number: number; daily_number?: number | null; status: string; created_at: string }[]
+      kitchen: (kitchenRes.data ?? []) as unknown as {
+        id: string
+        order_number: number
+        daily_number?: number | null
+        status: string
+        created_at: string
+      }[]
     }
   }, [db])
 

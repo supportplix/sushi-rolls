@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { useAuth, useDb } from '@/lib/auth'
 import { useAsync, useDebounced, useRealtimeRefresh } from '@/lib/hooks'
-import { humanError } from '@/lib/errors'
+import { humanError, isMissingColumn } from '@/lib/errors'
 import { fmtDateTime, money, num, orderNo, parseNum, rangeFor, type Period } from '@/lib/format'
 import { canSubmitPayment } from '@/lib/payments'
 import type { Order, OrderItem, Payment } from '@/lib/types'
@@ -75,29 +75,37 @@ export default function OrdersPage(): JSX.Element {
   const [limit, setLimit] = useState(100)
 
   const orders = useAsync(async () => {
-    let q = db
-      .from('orders')
-      .select(ORDER_LIST_SELECT)
-      .order('created_at', { ascending: false })
-      .limit(limit)
-    if (statusFilter !== 'all') q = q.eq('status', statusFilter)
-    if (typeFilter !== 'all') q = q.eq('order_type', typeFilter)
-    if (period !== 'all') {
-      const { from } = rangeFor(period)
-      q = q.gte('created_at', from.toISOString())
-    }
     // Commas would split the or() filter into a malformed third clause.
     const term = debounced.trim().replace(/[%,()]/g, '')
-    if (term) {
-      // A number can mean today's invoice number (#1, #2, ...) or the internal
-      // one, so match both columns.
-      if (/^\d+$/.test(term)) {
-        const n = Number(term)
-        q = q.or(`daily_number.eq.${n},order_number.eq.${n}`)
+    const build = (withDailyNumber: boolean) => {
+      let q = db
+        .from('orders')
+        .select(ORDER_LIST_SELECT)
+        .order('created_at', { ascending: false })
+        .limit(limit)
+      if (statusFilter !== 'all') q = q.eq('status', statusFilter)
+      if (typeFilter !== 'all') q = q.eq('order_type', typeFilter)
+      if (period !== 'all') {
+        const { from } = rangeFor(period)
+        q = q.gte('created_at', from.toISOString())
       }
-      else q = q.or(`customer_name.ilike.%${term}%,customer_phone.ilike.%${term}%`)
+      if (term) {
+        // A number can mean today's invoice number (#1, #2, ...) or the internal
+        // one, so match both columns.
+        if (/^\d+$/.test(term)) {
+          const n = Number(term)
+          q = withDailyNumber
+            ? q.or(`daily_number.eq.${n},order_number.eq.${n}`)
+            : q.eq('order_number', n)
+        }
+        else q = q.or(`customer_name.ilike.%${term}%,customer_phone.ilike.%${term}%`)
+      }
+      return q
     }
-    const { data, error } = await q
+    let { data, error } = await build(true)
+    // Before the 20261130 migration the daily column does not exist yet, so the
+    // search falls back to the internal number instead of showing an error.
+    if (isMissingColumn(error)) ({ data, error } = await build(false))
     if (error) throw error
     return (data ?? []) as unknown as (Order & { order_items?: { count: number }[] })[]
   }, [db, statusFilter, typeFilter, period, debounced, limit])

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { humanError } from '../src/renderer/src/lib/errors'
+import { humanError, isMissingColumn } from '../src/renderer/src/lib/errors'
 
 describe('humanError', () => {
   it('displays the service failure details instead of the generic retry message', () => {
@@ -29,5 +29,19 @@ describe('humanError', () => {
 
   it('translates dynamic service exit codes', () => {
     expect(humanError(new Error('SERVICE_EXIT_1060'))).toBe('فشل أمر خدمة البصمة (رمز الخروج 1060)')
+  })
+})
+
+describe('isMissingColumn', () => {
+  it('recognises a column that a newer migration has not added yet', () => {
+    expect(isMissingColumn({ code: '42703', message: 'column orders.daily_number does not exist' })).toBe(true)
+    expect(isMissingColumn({ code: 'PGRST204' })).toBe(true)
+    expect(isMissingColumn(new Error('column orders.daily_number does not exist'))).toBe(true)
+  })
+
+  it('leaves other database errors alone', () => {
+    expect(isMissingColumn(null)).toBe(false)
+    expect(isMissingColumn({ code: '23505', message: 'duplicate key value violates unique constraint' })).toBe(false)
+    expect(isMissingColumn(new Error('permission denied for table orders'))).toBe(false)
   })
 })

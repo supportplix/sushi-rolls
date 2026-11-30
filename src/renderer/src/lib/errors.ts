@@ -9,6 +9,19 @@ export function errorCode(err: unknown): string {
   return match ? match[1] : ''
 }
 
+// Postgres answers 42703 and PostgREST PGRST204 when a query mentions a column
+// that a newer migration has not added to this database yet.
+export function isMissingColumn(err: unknown): boolean {
+  if (!err) return false
+  const code = (err as { code?: string })?.code ?? errorCode(err)
+  if (code === '42703' || code === 'PGRST204') return true
+  const raw =
+    (err as { message?: string })?.message ??
+    (err as { details?: string })?.details ??
+    (typeof err === 'string' ? err : '')
+  return /column .*does not exist/i.test(raw)
+}
+
 export function humanError(err: unknown, includeDetails = false): string {
   const raw =
     (err as { message?: string })?.message ??
