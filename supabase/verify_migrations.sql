@@ -9,6 +9,10 @@ with expected(label, present) as (
   union all select 'hardening: pay_order', to_regprocedure('public.pay_order(uuid,text,numeric,text)') is not null
   union all select 'orders 20261130: daily_number trigger', to_regprocedure('public.assign_order_daily_number()') is not null
   union all select 'orders 20261130: daily_number unique index', to_regclass('public.orders_business_date_daily_number_key') is not null
+  union all select 'backup 20261130140000: restore accepts daily numbers', exists (
+    select 1 from pg_proc p where p.oid = to_regprocedure('public.admin_restore_backup(jsonb)')
+      and pg_get_functiondef(p.oid) like '%daily_numbers_reassigned%'
+  )
   union all select 'hardening: refund_order', to_regprocedure('public.refund_order(uuid,numeric,text)') is not null
   union all select 'hardening: one open shift index', exists (
     select 1 from pg_index i join pg_class c on c.oid = i.indrelid

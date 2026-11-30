@@ -131,6 +131,7 @@ export interface RestoreSummary {
   dangling_refs_nulled?: number
   rows_skipped?: number
   sequence_numbers_reassigned?: number
+  daily_numbers_reassigned?: number
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

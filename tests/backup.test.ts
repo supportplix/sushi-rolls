@@ -21,6 +21,17 @@ const validPayload = {
   tables: { ...emptyTables(), categories: [{ id: UUID, name_ar: 'مشروبات' }] },
   settings: [{ key: 'tax', value: { enabled: true } }]
 }
+// Every table the RPC accepts, e.g. a backup written after the daily-number
+// migration.
+const ALL_TABLES = [
+  ...TABLES, 'profiles', 'user_permissions', 'login_history', 'audit_logs', 'stock_movements',
+  'cash_shifts', 'cash_transactions', 'expenses', 'purchase_orders', 'purchase_order_items',
+  'attendance', 'orders', 'order_items', 'order_item_extras', 'payments', 'refunds'
+]
+const fullPayload = {
+  ...validPayload,
+  tables: Object.fromEntries(ALL_TABLES.map((name) => [name, []]))
+}
 const fileFor = (value: unknown): { ok: true; dataBase64: string } => ({
   ok: true,
   dataBase64: Buffer.from(JSON.stringify(value), 'utf8').toString('base64')
@@ -76,6 +87,22 @@ describe('importBackup', () => {
     )
     await expect(importBackup(db)).resolves.toMatchObject({ ok: false })
     expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it('forwards a backup that already carries the per-day invoice numbers', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { ok: true }, error: null })
+    const db = { rpc } as unknown as SupabaseClient
+    const payload = {
+      ...fullPayload,
+      tables: {
+        ...fullPayload.tables,
+        orders: [{ id: UUID, order_number: 1001, business_date: '2026-11-30', daily_number: 7 }]
+      }
+    }
+    fileOpen.mockResolvedValue(fileFor(payload))
+
+    await expect(importBackup(db)).resolves.toMatchObject({ ok: true })
+    expect(rpc).toHaveBeenCalledWith('admin_restore_backup', { p_payload: payload })
   })
 
   it('surfaces translated permission and missing-RPC errors', async () => {
