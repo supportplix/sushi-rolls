@@ -7,6 +7,8 @@ with expected(label, present) as (
   union all select 'zk 20261124: device_commands', to_regclass('public.device_commands') is not null
   union all select 'zk 20261124: attendance_events', to_regclass('public.attendance_events') is not null
   union all select 'hardening: pay_order', to_regprocedure('public.pay_order(uuid,text,numeric,text)') is not null
+  union all select 'orders 20261130: daily_number trigger', to_regprocedure('public.assign_order_daily_number()') is not null
+  union all select 'orders 20261130: daily_number unique index', to_regclass('public.orders_business_date_daily_number_key') is not null
   union all select 'hardening: refund_order', to_regprocedure('public.refund_order(uuid,numeric,text)') is not null
   union all select 'hardening: one open shift index', exists (
     select 1 from pg_index i join pg_class c on c.oid = i.indrelid

@@ -40,3 +40,4 @@
 \i supabase/migrations/20261128120000_cancel_refund_and_attendance_guard.sql
 \i supabase/migrations/20261128130000_backup_and_ledger_hardening.sql
 \i supabase/migrations/20261129120000_device_user_id_from_one.sql
+\i supabase/migrations/20261130120000_daily_order_number.sql

@@ -14,7 +14,7 @@ import {
 import { useAuth, useDb } from '@/lib/auth'
 import { useAsync, useRealtimeRefresh } from '@/lib/hooks'
 import { humanError } from '@/lib/errors'
-import { fmtTime, money, num } from '@/lib/format'
+import { fmtTime, money, num, orderNo } from '@/lib/format'
 import type { Order, Profile, RTable } from '@/lib/types'
 import { t } from '@/i18n'
 import { colorOf, labelOf, ROLES, TABLE_STATUS } from '@/lib/constants'
@@ -210,7 +210,7 @@ export default function TablesPage(): JSX.Element {
                         {order ? (
                           <div className="mt-3 rounded-xl border border-white/[0.05] bg-white/[0.03] p-2.5 text-[11px]">
                             <div className="flex items-center justify-between">
-                              <span className="font-black text-brand-gold">#{order.order_number}</span>
+                              <span className="font-black text-brand-gold">#{orderNo(order)}</span>
                               <span className="font-bold">{money(order.total)}</span>
                             </div>
                             <div className="mt-0.5 text-[10px] text-txt-faint">

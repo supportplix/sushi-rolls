@@ -3,7 +3,7 @@ import { History, Loader2, Pencil, Phone, Plus, RefreshCw, Trash2, UserPlus, Use
 import { useDb, useAuth } from '@/lib/auth'
 import { useAsync } from '@/lib/hooks'
 import { humanError } from '@/lib/errors'
-import { fmtDateTime, money, num, parseNum } from '@/lib/format'
+import { fmtDateTime, money, num, orderNo, parseNum } from '@/lib/format'
 import type { Customer, Order } from '@/lib/types'
 import { t } from '@/i18n'
 import { colorOf, labelOf, ORDER_STATUS, ORDER_TYPES, PAYMENT_STATUS } from '@/lib/constants'
@@ -260,7 +260,7 @@ export default function CustomersPage(): JSX.Element {
             <tbody>
               {(history.data ?? []).map((o) => (
                 <tr key={o.id}>
-                  <td className="font-black text-brand-gold">#{o.order_number}</td>
+                  <td className="font-black text-brand-gold">#{orderNo(o)}</td>
                   <td className="text-xs text-txt-dim">{labelOf(ORDER_TYPES, o.order_type, 'ar')}</td>
                   <td className="font-bold">{money(o.total)}</td>
                   <td>

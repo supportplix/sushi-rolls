@@ -17,7 +17,7 @@ import {
 import { useAuth, useDb } from '@/lib/auth'
 import { useAsync, useDebounced, useRealtimeRefresh } from '@/lib/hooks'
 import { humanError } from '@/lib/errors'
-import { fmtDateTime, money, num, parseNum, rangeFor, type Period } from '@/lib/format'
+import { fmtDateTime, money, num, orderNo, parseNum, rangeFor, type Period } from '@/lib/format'
 import { canSubmitPayment } from '@/lib/payments'
 import type { Order, OrderItem, Payment } from '@/lib/types'
 import { t } from '@/i18n'
@@ -89,7 +89,12 @@ export default function OrdersPage(): JSX.Element {
     // Commas would split the or() filter into a malformed third clause.
     const term = debounced.trim().replace(/[%,()]/g, '')
     if (term) {
-      if (/^\d+$/.test(term)) q = q.eq('order_number', Number(term))
+      // A number can mean today's invoice number (#1, #2, ...) or the internal
+      // one, so match both columns.
+      if (/^\d+$/.test(term)) {
+        const n = Number(term)
+        q = q.or(`daily_number.eq.${n},order_number.eq.${n}`)
+      }
       else q = q.or(`customer_name.ilike.%${term}%,customer_phone.ilike.%${term}%`)
     }
     const { data, error } = await q
@@ -336,7 +341,7 @@ export default function OrdersPage(): JSX.Element {
                     }
                   }}
                 >
-                  <td className="font-black text-brand-gold">#{o.order_number}</td>
+                  <td className="font-black text-brand-gold">#{orderNo(o)}</td>
                   <td className="text-xs text-txt-dim">
                     {labelOf(ORDER_TYPES, o.order_type, 'ar')}
                     {o.restaurant_tables?.number ? ` · ${o.restaurant_tables.number}` : ''}
@@ -374,7 +379,7 @@ export default function OrdersPage(): JSX.Element {
       <Dialog
         open={detailOpen}
         onClose={() => setDetailOpen(false)}
-        title={detail ? `${t('orders.details')} · #${detail.order.order_number}` : t('orders.details')}
+        title={detail ? `${t('orders.details')} · #${orderNo(detail.order)}` : t('orders.details')}
         subtitle={detail ? fmtDateTime(detail.order.created_at) : undefined}
         size="lg"
         footer={
@@ -699,7 +704,7 @@ export default function OrdersPage(): JSX.Element {
       <Dialog
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
-        title={`${t('orders.previewReceipt')} · #${detail?.order.order_number ?? ''}`}
+        title={`${t('orders.previewReceipt')} · #${detail ? orderNo(detail.order) : ''}`}
         size="md"
       >
         {detail && (

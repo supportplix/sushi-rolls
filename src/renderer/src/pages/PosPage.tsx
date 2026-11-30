@@ -15,7 +15,7 @@ import {
 import { useAuth, useDb } from '@/lib/auth'
 import { useAsync } from '@/lib/hooks'
 import { humanError } from '@/lib/errors'
-import { money, num, parseNum } from '@/lib/format'
+import { money, num, orderNo, parseNum } from '@/lib/format'
 import { canSubmitPayment } from '@/lib/payments'
 import { SHIFT_EVENT } from '@/lib/shift'
 import type {
@@ -258,7 +258,7 @@ export default function PosPage(): JSX.Element {
       const { data, error } = await db.rpc('submit_order', { p_payload: payload, p_options: options })
       if (error) throw error
       const created = data as Order
-      toast.success(`${t('pos.success')} — #${created.order_number}`)
+      toast.success(`${t('pos.success')} — #${orderNo(created)}`)
       if (send && settings.printing?.printer) {
         try {
           const full = await fetchOrderFull(db, created.id)

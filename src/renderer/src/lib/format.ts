@@ -183,6 +183,11 @@ export function elapsedSince(iso: string, now: number = Date.now()): { minutes: 
   return { minutes, text: `${h} س ${m} د` }
 }
 
+/** Receipt-facing order number: the per-day invoice number when the row has one. */
+export function orderNo(order: { order_number: number; daily_number?: number | null }): number {
+  return order.daily_number ?? order.order_number
+}
+
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/)
   return (parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')

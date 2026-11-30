@@ -246,6 +246,15 @@ describe('thermal receipt design', () => {
     expect(html).toMatch(/\.foot\s*\{[^}]*break-inside:\s*avoid/)
   })
 
+  it('prints the per-day invoice number and falls back to the internal one', async () => {
+    const daily = receiptData()
+    daily.order.daily_number = 7
+    expect(await buildThermalReceiptHtml(daily)).toContain('<bdi dir="ltr">#7</bdi>')
+
+    // Rows written before the daily-number migration have no value yet.
+    expect(await buildThermalReceiptHtml(receiptData())).toContain('<bdi dir="ltr">#100000</bdi>')
+  })
+
   it('forces exact print colors for the blue total container', async () => {
     const html = await buildThermalReceiptHtml(receiptData())
 

@@ -4,7 +4,7 @@ import { ArrowRight, CheckCheck, ChefHat, Clock, Flame, LogOut, MonitorPlay } fr
 import { useDb } from '@/lib/auth'
 import { useAsync, useNow, useRealtimeRefresh } from '@/lib/hooks'
 import { humanError } from '@/lib/errors'
-import { elapsedSince, fmtTime } from '@/lib/format'
+import { elapsedSince, fmtTime, orderNo } from '@/lib/format'
 import type { Order, OrderItem } from '@/lib/types'
 import { t } from '@/i18n'
 import { labelOf, ORDER_TYPES } from '@/lib/constants'
@@ -188,7 +188,7 @@ export default function KdsPage(): JSX.Element {
                       )}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="text-xl font-black">#{order.order_number}</div>
+                        <div className="text-xl font-black">#{orderNo(order)}</div>
                         <span
                           className={cn(
                             'flex items-center gap-1 rounded-full px-2 py-1 text-[10.5px] font-bold',

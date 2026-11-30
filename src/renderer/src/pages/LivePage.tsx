@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { useDb } from '@/lib/auth'
 import { useAsync, useNow, useRealtimeRefresh } from '@/lib/hooks'
-import { elapsedSince, fmtTime, money, num, rangeFor } from '@/lib/format'
+import { elapsedSince, fmtTime, money, num, orderNo, rangeFor } from '@/lib/format'
 import type { Order, RTable } from '@/lib/types'
 import { colorOf, labelOf, ORDER_STATUS, ORDER_TYPES, TABLE_STATUS } from '@/lib/constants'
 import { t } from '@/i18n'
@@ -75,7 +75,7 @@ export default function LivePage(): JSX.Element {
       db.from('restaurant_tables').select('id, number, zone, status').order('number'),
       db
         .from('orders')
-        .select('id, order_number, status, created_at')
+        .select('id, order_number, daily_number, status, created_at')
         .in('status', ['sent_to_kitchen', 'preparing', 'ready'])
         .order('created_at', { ascending: true })
         .limit(50)
@@ -86,7 +86,7 @@ export default function LivePage(): JSX.Element {
     return {
       orders: (ordersRes.data ?? []) as unknown as LiveOrder[],
       tables: (tablesRes.data ?? []) as RTable[],
-      kitchen: (kitchenRes.data ?? []) as { id: string; order_number: number; status: string; created_at: string }[]
+      kitchen: (kitchenRes.data ?? []) as { id: string; order_number: number; daily_number?: number | null; status: string; created_at: string }[]
     }
   }, [db])
 
@@ -204,7 +204,7 @@ export default function LivePage(): JSX.Element {
                     className="h-1.5 w-1.5 rounded-full"
                     style={{ background: colorOf(ORDER_STATUS, o.status) ?? '#6B7176' }}
                   />
-                  <span className="font-black text-brand-gold">#{o.order_number}</span>
+                  <span className="font-black text-brand-gold">#{orderNo(o)}</span>
                   <span className="text-txt-faint">{labelOf(ORDER_TYPES, o.order_type, 'ar')}</span>
                   <span>{money(o.total)}</span>
                   <span className="text-txt-faint">{fmtTime(o.created_at)}</span>
@@ -242,7 +242,7 @@ export default function LivePage(): JSX.Element {
                     onClick={() => navigate(`/orders?open=${o.id}`)}
                     className="flex w-full animate-fadeUp items-center gap-3 border-b border-line/60 px-4 py-3 text-start transition hover:bg-white/[0.03]"
                   >
-                    <span className="min-w-[52px] text-sm font-black text-brand-gold">#{o.order_number}</span>
+                    <span className="min-w-[52px] text-sm font-black text-brand-gold">#{orderNo(o)}</span>
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-xs font-bold">
                         {labelOf(ORDER_TYPES, o.order_type, 'ar')}
@@ -304,7 +304,7 @@ export default function LivePage(): JSX.Element {
             ))}
             {oldest && (
               <div className="mt-2 rounded-lg bg-brand-gold/10 px-2.5 py-1.5 text-[10.5px] font-semibold text-brand-gold">
-                {t('live.oldest')}: #{oldest.order_number} · {oldestElapsed?.text}
+                {t('live.oldest')}: #{orderNo(oldest)} · {oldestElapsed?.text}
               </div>
             )}
           </SectionCard>

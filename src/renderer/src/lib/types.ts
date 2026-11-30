@@ -166,6 +166,8 @@ export type OrderType = 'dine_in' | 'takeaway' | 'delivery'
 export interface Order {
   id: string
   order_number: number
+  /** Per-day invoice number shown on receipts; falls back to order_number. */
+  daily_number?: number | null
   status: OrderStatus
   order_type: OrderType
   table_id: string | null

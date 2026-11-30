@@ -1,5 +1,5 @@
 import type { AppSettings, Order, OrderItem, Payment } from './types'
-import { escapeHtml, fmtDate, fmtTime, money } from './format'
+import { escapeHtml, fmtDate, fmtTime, money, orderNo } from './format'
 import { fontDataUrl, logoDataUrl } from './logo'
 import { labelOf, ORDER_STATUS, ORDER_TYPES, PAYMENT_METHODS } from './constants'
 import { api } from './ipc'
@@ -443,7 +443,7 @@ export async function buildThermalReceiptHtml(data: ReceiptData): Promise<string
     }
   </style></head><body>
     <div class="head">${headHtml(settings, logo)}</div>
-    <div class="order-no"><bdi dir="ltr">#${order.order_number}</bdi><small>${t('receipt.number')}</small></div>
+    <div class="order-no"><bdi dir="ltr">#${orderNo(order)}</bdi><small>${t('receipt.number')}</small></div>
     ${order.status === 'cancelled' ? `<div class="void">${t('receipt.void')}</div>` : ''}
     ${metaRow(t('receipt.date'), dateValue)}
     ${metaRow(t('receipt.type'), `${esc(labelOf(ORDER_TYPES, order.order_type, 'ar'))}${order.restaurant_tables?.number ? ` · ${t('receipt.table')} ${esc(order.restaurant_tables.number)}` : ''}`)}
@@ -497,7 +497,7 @@ export async function buildKitchenTicketHtml(data: ReceiptData): Promise<string>
     .ordernote { margin-top: 2mm; font-size: 12px; font-weight: 800; border: 2px solid #000; padding: 2mm; }
   </style></head><body>
     <div class="tag"><span>${t('receipt.kitchen')}</span><span>${fmtTime(order.created_at)}</span></div>
-    <div class="no">#${order.order_number}</div>
+    <div class="no">#${orderNo(order)}</div>
     <div class="sub">${esc(labelOf(ORDER_TYPES, order.order_type, 'ar'))}${order.restaurant_tables?.number ? ` · ${t('kds.table')} ${esc(order.restaurant_tables.number)}` : ''} · ${fmtDate(order.created_at)}</div>
     ${rows}
     ${order.notes ? `<div class="ordernote">${t('receipt.note')}: ${esc(order.notes)}</div>` : ''}
@@ -545,7 +545,7 @@ export async function buildA4InvoiceHtml(data: ReceiptData): Promise<string> {
         ${restaurant.phone ? `<div class="muted">${t('receipt.phone')}: ${esc(restaurant.phone)}</div>` : ''}
         ${restaurant.address ? `<div class="muted">${esc(restaurant.address)}</div>` : ''}</div>
       </div>
-      <div class="title"><h1>${t('receipt.invoice')}</h1><div class="no">#${order.order_number}</div>
+      <div class="title"><h1>${t('receipt.invoice')}</h1><div class="no">#${orderNo(order)}</div>
       <div class="muted">${fmtDate(order.created_at)} · ${fmtTime(order.created_at)}</div></div>
     </div>
     ${order.status === 'cancelled' ? `<div class="void">${t('receipt.void')}</div>` : ''}
