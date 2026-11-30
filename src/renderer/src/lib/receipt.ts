@@ -98,13 +98,16 @@ export async function buildThermalReceiptHtml(data: ReceiptData): Promise<string
   const narrow = widthMm === 58
   const topPadding = narrow ? '3mm' : '4mm'
   const logoWidth = narrow ? '32mm' : '42mm'
-  const qtyWidth = narrow ? '5mm' : '7mm'
+  const qtyWidth = narrow ? '6mm' : '7mm'
   const unitWidth = narrow ? '11mm' : '14mm'
   const totalWidth = narrow ? '12mm' : '16mm'
   const metaLabelWidth = narrow ? '15mm' : '20mm'
-  const bodyFontSize = narrow ? '10px' : '11.5px'
-  const itemFontSize = narrow ? '9.5px' : '11px'
-  const detailFontSize = narrow ? '8.5px' : '9.5px'
+  // Thermal printers render CSS px at 96 DPI, so 13px is about 3.4mm tall on
+  // paper. The previous 11.5px/9.5px body and detail text was too small to read
+  // on a printed 80mm roll.
+  const bodyFontSize = narrow ? '11px' : '13px'
+  const itemFontSize = narrow ? '11px' : '13px'
+  const detailFontSize = narrow ? '9.5px' : '11.5px'
   const date = fmtDate(order.created_at)
   const time = fmtTime(order.created_at)
   const dateValue = narrow ? `${date}<br>${time}` : `${date} · ${time}`
@@ -213,7 +216,7 @@ export async function buildThermalReceiptHtml(data: ReceiptData): Promise<string
       break-inside: avoid;
       page-break-inside: avoid;
       font-size: ${detailFontSize};
-      line-height: 1.35;
+      line-height: 1.45;
     }
     .meta > span {
       min-width: 0;
@@ -261,7 +264,7 @@ export async function buildThermalReceiptHtml(data: ReceiptData): Promise<string
       unicode-bidi: plaintext;
       overflow-wrap: anywhere;
       word-break: break-word;
-      line-height: 1.35;
+      line-height: 1.4;
     }
     .item-variant, .item-extra, .item-note {
       margin-top: .6mm;
@@ -290,9 +293,9 @@ export async function buildThermalReceiptHtml(data: ReceiptData): Promise<string
     }
     .money.stacked .currency {
       display: block;
-      font-size: .78em;
-      font-weight: 500;
-      line-height: 1.15;
+      font-size: .85em;
+      font-weight: 600;
+      line-height: 1.2;
     }
     .totals {
       margin-top: 2.5mm;
@@ -305,9 +308,9 @@ export async function buildThermalReceiptHtml(data: ReceiptData): Promise<string
       display: flex;
       justify-content: space-between;
       gap: 1.5mm;
-      padding: .8mm .5mm;
+      padding: 1mm .5mm;
       font-size: ${detailFontSize};
-      line-height: 1.35;
+      line-height: 1.45;
     }
     .summary-row > span:first-child {
       min-width: 0;
@@ -382,13 +385,13 @@ export async function buildThermalReceiptHtml(data: ReceiptData): Promise<string
       page-break-inside: avoid;
     }
     .thanks {
-      font-size: ${narrow ? '9.5px' : '11px'};
+      font-size: ${narrow ? '10.5px' : '12.5px'};
       font-weight: 700;
-      line-height: 1.4;
+      line-height: 1.45;
     }
     .foot-brand {
       margin-top: 1mm;
-      font-size: ${narrow ? '12px' : '14px'};
+      font-size: ${narrow ? '13px' : '15px'};
       font-weight: 900;
       letter-spacing: .8px;
     }

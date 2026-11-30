@@ -149,7 +149,6 @@ export class ZkTecoBridgeManager {
   private sequence = 0
   private reconnectTimer: NodeJS.Timeout | null = null
   private stopping = false
-  private pipeAttempts = 0
   private suppressExit = false
   private status: ZkTecoStatus = { ...idleStatus }
 
@@ -193,7 +192,6 @@ export class ZkTecoBridgeManager {
       if (pipeUp) {
         diag('service owns device; attaching to its pipe')
         this.setStatus({ state: 'starting', message: null })
-        this.pipeAttempts = 0
         this.connectPipe()
         return
       }
@@ -214,7 +212,6 @@ export class ZkTecoBridgeManager {
     }
     this.setStatus({ state: 'starting', message: null })
     diag('spawning child bridge')
-    this.pipeAttempts = 0
     const child = spawn(executable, ['--pipe'], { windowsHide: true, stdio: 'ignore' })
     this.child = child
     child.on('error', () => {
@@ -245,14 +242,9 @@ export class ZkTecoBridgeManager {
     void this.connectPipe()
   }
 
-  /** Stops the app-owned bridge so a freshly started service can take the device. */
-  private handOffToService(): void {
-    if (!this.child) {
-      this.setStatus({ state: 'starting', message: null })
-      this.pipeAttempts = 0
-      this.connectPipe()
-      return
-    }
+  /** Releases the app-owned bridge and returns whether one was running. */
+  private releaseDevice(): boolean {
+    if (!this.child) return false
     diag('handing device to the service')
     const child = this.child
     this.child = null
@@ -263,11 +255,16 @@ export class ZkTecoBridgeManager {
     } catch {
       this.suppressExit = false
     }
-    this.pipeAttempts = 0
+    return true
+  }
+
+  /** Stops the app-owned bridge so a freshly started service can take the device. */
+  private handOffToService(): void {
+    const released = this.releaseDevice()
     this.setStatus({ state: 'starting', message: null })
     // The service retries a BUSY worker every 5 seconds. Give it one full
     // retry cycle before we try to attach to its pipe.
-    setTimeout(() => { if (!this.stopping) this.connectPipe() }, 6000)
+    setTimeout(() => { if (!this.stopping) this.connectPipe() }, released ? 6000 : 0)
   }
 
   stop(): void {
@@ -286,22 +283,19 @@ export class ZkTecoBridgeManager {
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null
       if (this.stopping) return
-      if (this.child) {
-        void this.connectPipe()
-        return
-      }
       const service = serviceState()
       if (service === 'running' || service === 'pending') {
-        if (service === 'running' && this.pipeAttempts >= 3) {
-          // The service reports RUNNING but never exposed its pipe (stale
-          // worker). Try to take the device ourselves. If the service really
-          // owns it, the child exits with code 2 and we re-attach.
-          diag('service pipe unavailable; spawning fallback bridge')
-          this.pipeAttempts = 0
-          this.spawnChild()
-        } else {
-          void this.connectPipe()
+        // The service owns the device. Never start a competing bridge here:
+        // it would take the device mutex and the service worker would exit
+        // BUSY every 5 seconds for as long as the app stays open. If we still
+        // hold an app-owned bridge (the service was installed or restarted),
+        // release the device and attach to the service pipe instead.
+        if (this.child) {
+          diag('service is running; releasing device to it')
+          this.handOffToService()
+          return
         }
+        void this.connectPipe()
         return
       }
       this.start()
@@ -326,13 +320,11 @@ export class ZkTecoBridgeManager {
     this.socket = socket
     socket.setEncoding('utf-8')
     socket.on('connect', () => {
-      this.pipeAttempts = 0
       this.setStatus({ state: 'connected', message: null })
       void this.request('get_status').catch(() => undefined)
     })
     socket.on('data', (chunk: string) => this.handleData(chunk))
     socket.on('error', () => {
-      this.pipeAttempts += 1
       if (!this.stopping) this.setStatus({ state: 'device-missing', message: 'ZKTeco device is unavailable' })
     })
     socket.on('close', () => {
@@ -496,6 +488,10 @@ export class ZkTecoBridgeManager {
       if (!existsSync(script)) return { ok: false, error: 'SERVICE_SCRIPT_MISSING' }
       const scriptAction = agent ? (action === 'agent-install' ? 'install' : 'remove') : action
       const verb = agent ? '' : ' -Verb RunAs'
+      // Hand the device over before the service starts. If this app still owns
+      // a fallback bridge, the service worker would exit BUSY and the retry
+      // cycle could race a newly spawned child for the device.
+      if (!agent && (action === 'install' || action === 'start')) this.releaseDevice()
       // The installed path contains spaces. Pass the inner script as an encoded
       // command so PowerShell never splits it into separate arguments.
       const inner = `& '${script.replace(/'/g, "''")}' -Action '${scriptAction}'; exit $LASTEXITCODE`
