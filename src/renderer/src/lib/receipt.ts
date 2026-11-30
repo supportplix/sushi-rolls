@@ -102,12 +102,12 @@ export async function buildThermalReceiptHtml(data: ReceiptData): Promise<string
   const unitWidth = narrow ? '11mm' : '14mm'
   const totalWidth = narrow ? '12mm' : '16mm'
   const metaLabelWidth = narrow ? '15mm' : '20mm'
-  // Thermal printers render CSS px at 96 DPI, so 13px is about 3.4mm tall on
-  // paper. The previous 11.5px/9.5px body and detail text was too small to read
-  // on a printed 80mm roll.
-  const bodyFontSize = narrow ? '11px' : '13px'
-  const itemFontSize = narrow ? '11px' : '13px'
-  const detailFontSize = narrow ? '9.5px' : '11.5px'
+  // Thermal printers render CSS px at 96 DPI, so 14px is about 3.7mm tall on
+  // paper. Anything under ~12px reads as faint/broken on a thermal head, so the
+  // detail floor stays at 10px (58mm) / 12px (80mm).
+  const bodyFontSize = narrow ? '11.5px' : '14px'
+  const itemFontSize = narrow ? '11.5px' : '14px'
+  const detailFontSize = narrow ? '10px' : '12px'
   const date = fmtDate(order.created_at)
   const time = fmtTime(order.created_at)
   const dateValue = narrow ? `${date}<br>${time}` : `${date} · ${time}`
@@ -169,7 +169,7 @@ export async function buildThermalReceiptHtml(data: ReceiptData): Promise<string
       object-fit: contain;
     }
     .brand {
-      font-size: ${narrow ? '17px' : '20px'};
+      font-size: ${narrow ? '18px' : '21px'};
       font-weight: 900;
       letter-spacing: .5px;
       text-align: center;
@@ -193,7 +193,7 @@ export async function buildThermalReceiptHtml(data: ReceiptData): Promise<string
     }
     .order-no {
       text-align: center;
-      font-size: ${narrow ? '24px' : '30px'};
+      font-size: ${narrow ? '25px' : '32px'};
       font-weight: 900;
       line-height: 1.1;
       margin: 0 0 2mm;
@@ -288,13 +288,17 @@ export async function buildThermalReceiptHtml(data: ReceiptData): Promise<string
     .money .amount {
       overflow-wrap: anywhere;
     }
+    ${narrow ? '' : `/* On 80mm paper the numeric columns are wide enough to keep a price on one line. */
+    .money.stacked .amount { white-space: nowrap; }`}
     .money .currency {
       white-space: nowrap;
     }
+    /* Keep the currency beside the amount: a stacked "ج.م." under every
+       price made single-price rows look broken and doubled receipt height. */
     .money.stacked .currency {
-      display: block;
-      font-size: .85em;
-      font-weight: 600;
+      display: inline;
+      font-size: .72em;
+      font-weight: 700;
       line-height: 1.2;
     }
     .totals {
@@ -339,12 +343,12 @@ export async function buildThermalReceiptHtml(data: ReceiptData): Promise<string
       color: #fff;
     }
     .grand-total .money {
-      font-size: ${narrow ? '17px' : '21px'};
+      font-size: ${narrow ? '17px' : '22px'};
       line-height: 1.2;
       color: #fff;
     }
     .grand-total .currency {
-      font-size: .62em;
+      font-size: .68em;
       color: #fff;
     }
     .payment {
@@ -385,13 +389,13 @@ export async function buildThermalReceiptHtml(data: ReceiptData): Promise<string
       page-break-inside: avoid;
     }
     .thanks {
-      font-size: ${narrow ? '10.5px' : '12.5px'};
+      font-size: ${narrow ? '11px' : '13px'};
       font-weight: 700;
       line-height: 1.45;
     }
     .foot-brand {
       margin-top: 1mm;
-      font-size: ${narrow ? '13px' : '15px'};
+      font-size: ${narrow ? '13.5px' : '16px'};
       font-weight: 900;
       letter-spacing: .8px;
     }
