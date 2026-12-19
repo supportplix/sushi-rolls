@@ -34,7 +34,7 @@ import {
   num,
   rangeFor,
   addDays,
-  toISODate,
+  toCairoISODate,
   type Period
 } from '@/lib/format'
 import { t } from '@/i18n'
@@ -108,8 +108,8 @@ export default function Dashboard(): JSX.Element {
   const days = useAsync(async () => {
     if (!canReports) return [] as DayRow[]
     const { data, error } = await db.rpc('report_sales_by_day', {
-      p_from: toISODate(chartFrom),
-      p_to: toISODate(to),
+      p_from: toCairoISODate(chartFrom),
+      p_to: toCairoISODate(to),
       p_tz: 'Africa/Cairo'
     })
     if (error) throw error

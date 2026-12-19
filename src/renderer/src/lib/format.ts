@@ -65,12 +65,23 @@ export function parseNum(value: string): number {
 
 const locale = (lang: Lang): string => (lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB')
 
+/**
+ * The restaurant runs on Cairo wall-clock time: invoice days, attendance and
+ * every report server-side are anchored to Africa/Cairo. Formatting and day
+ * ranges must use the same zone even when the POS machine is misconfigured or
+ * runs in a different timezone, otherwise "today" and printed times disagree
+ * with the database.
+ */
+export const BUSINESS_TIME_ZONE = 'Africa/Cairo'
+
 const DATE_OPTIONS: Intl.DateTimeFormatOptions = {
+  timeZone: BUSINESS_TIME_ZONE,
   day: '2-digit',
   month: '2-digit',
   year: 'numeric'
 }
 const TIME_OPTIONS: Intl.DateTimeFormatOptions = {
+  timeZone: BUSINESS_TIME_ZONE,
   hour: '2-digit',
   minute: '2-digit',
   hour12: true
@@ -118,48 +129,114 @@ export function fmtDateTime(d: string | Date, lang: Lang = 'ar'): string {
   return `${fmtDate(d, lang)} · ${fmtTime(d, lang)}`
 }
 
-export function startOfDay(d: Date = new Date()): Date {
-  const c = new Date(d)
-  c.setHours(0, 0, 0, 0)
-  return c
+interface ZonedDateParts {
+  year: number
+  month: number
+  day: number
+  hour: number
+  minute: number
+  second: number
+  weekday: number
 }
 
-export function endOfDay(d: Date = new Date()): Date {
-  const c = new Date(d)
-  c.setHours(23, 59, 59, 999)
-  return c
+const zonedPartsFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: BUSINESS_TIME_ZONE,
+  hourCycle: 'h23',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit'
+})
+
+/** Calendar fields of `date` as seen on a Cairo wall clock. */
+function zonedParts(date: Date): ZonedDateParts {
+  const parts: Record<string, string> = {}
+  for (const part of zonedPartsFormatter.formatToParts(date)) {
+    if (part.type !== 'literal') parts[part.type] = part.value
+  }
+  const year = Number(parts.year)
+  const month = Number(parts.month)
+  const day = Number(parts.day)
+  return {
+    year,
+    month,
+    day,
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+    second: Number(parts.second),
+    weekday: new Date(Date.UTC(year, month - 1, day)).getUTCDay()
+  }
+}
+
+/** Cairo offset (local minus UTC) in milliseconds at the given instant. */
+function zoneOffsetMs(date: Date): number {
+  const p = zonedParts(date)
+  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
+  return asUtc - Math.floor(date.getTime() / 1000) * 1000
+}
+
+/** The instant Cairo's clock reads 00:00 on the calendar day of `d`. */
+export function zonedDayStart(d: Date = new Date()): Date {
+  const p = zonedParts(d)
+  const utcMidnight = Date.UTC(p.year, p.month - 1, p.day)
+  let guess = utcMidnight
+  // One pass handles a fixed offset; the second also covers a DST change that
+  // lands exactly on midnight.
+  for (let i = 0; i < 2; i++) guess = utcMidnight - zoneOffsetMs(new Date(guess))
+  return new Date(guess)
 }
 
 export function addDays(d: Date, days: number): Date {
-  const c = new Date(d)
-  c.setDate(c.getDate() + days)
-  return c
+  const p = zonedParts(d)
+  // Noon UTC never falls on a different Cairo date, so it is a safe anchor to
+  // re-resolve midnight after adding calendar days (DST-safe).
+  return zonedDayStart(new Date(Date.UTC(p.year, p.month - 1, p.day + days, 12)))
+}
+
+export function startOfDay(d: Date = new Date()): Date {
+  return zonedDayStart(d)
+}
+
+export function endOfDay(d: Date = new Date()): Date {
+  return new Date(addDays(zonedDayStart(d), 1).getTime() - 1)
 }
 
 export function startOfWeek(d: Date = new Date()): Date {
-  const c = startOfDay(d)
-  const day = c.getDay()
-  c.setDate(c.getDate() - day)
-  return c
+  return addDays(zonedDayStart(d), -zonedParts(d).weekday)
 }
 
 export function startOfMonth(d: Date = new Date()): Date {
-  const c = startOfDay(d)
-  c.setDate(1)
-  return c
+  const p = zonedParts(d)
+  return zonedDayStart(new Date(Date.UTC(p.year, p.month - 1, 1, 12)))
 }
 
 export type Period = 'today' | 'yesterday' | 'week' | 'month'
 
 export function rangeFor(period: Period): { from: Date; to: Date } {
   const now = new Date()
-  if (period === 'today') return { from: startOfDay(now), to: endOfDay(now) }
-  if (period === 'yesterday') {
-    const y = addDays(now, -1)
-    return { from: startOfDay(y), to: endOfDay(y) }
-  }
+  const today = zonedDayStart(now)
+  if (period === 'today') return { from: today, to: endOfDay(now) }
+  if (period === 'yesterday') return { from: addDays(today, -1), to: new Date(today.getTime() - 1) }
   if (period === 'week') return { from: startOfWeek(now), to: endOfDay(now) }
   return { from: startOfMonth(now), to: endOfDay(now) }
+}
+
+/** Cairo calendar date (`YYYY-MM-DD`) of `d`, for date-typed RPC parameters. */
+export function toCairoISODate(d: Date): string {
+  const p = zonedParts(d)
+  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
+}
+
+/**
+ * Cairo midnight of a `YYYY-MM-DD` calendar date. Unlike `fromISODate` this is
+ * independent of the PC timezone, so a chosen report day means the same day on
+ * every machine.
+ */
+export function zonedDateFromISO(s: string): Date {
+  const [y, m, d] = s.split('-').map(Number)
+  return zonedDayStart(new Date(Date.UTC(y, (m ?? 1) - 1, d ?? 1, 12)))
 }
 
 export function toISODate(d: Date): string {

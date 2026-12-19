@@ -17,7 +17,7 @@ import { useAsync } from '@/lib/hooks'
 import { humanError } from '@/lib/errors'
 import { money, num, orderNo, parseNum } from '@/lib/format'
 import { canSubmitPayment } from '@/lib/payments'
-import { SHIFT_EVENT } from '@/lib/shift'
+import { SHIFT_EVENT, readOpenShift, rememberOpenShift } from '@/lib/shift'
 import type {
   CartItem,
   Category,
@@ -43,6 +43,8 @@ import { Dialog, ConfirmDialog } from '@/components/ui/dialog'
 import { useToast } from '@/components/ui/toast'
 import { fetchOrderFull } from '@/lib/orders'
 import { printKitchenTicket, printThermalReceipt } from '@/lib/receipt'
+import { isNetworkError, isOnline } from '@/lib/offline'
+import { saveOfflineOrder } from '@/lib/offlineOrder'
 
 type ProductWithVariants = Product & { product_variants: ProductVariant[] }
 
@@ -126,13 +128,16 @@ export default function PosPage(): JSX.Element {
         if (alive) setShiftId(null)
         return
       }
-      const { data } = await db
+      const { data, error } = await db
         .from('cash_shifts')
-        .select('id')
+        .select('id, opened_at')
         .eq('user_id', profile.id)
         .eq('status', 'open')
         .maybeSingle()
-      if (alive) setShiftId(data?.id ?? null)
+      if (data?.id) rememberOpenShift({ id: data.id, opened_at: data.opened_at })
+      // Offline without a cached answer: trust the shift the shell saw last.
+      const fallback = !data && error ? readOpenShift() : null
+      if (alive) setShiftId(data?.id ?? fallback?.id ?? null)
     }
     void load()
     window.addEventListener(SHIFT_EVENT, load)
@@ -232,29 +237,29 @@ export default function PosPage(): JSX.Element {
       return
     }
     setBusy(true)
+    const payload = {
+      order_type: orderType,
+      table_id: orderType === 'dine_in' ? tableId : null,
+      customer_name: customerName.trim() || null,
+      customer_phone: customerPhone.trim() || null,
+      customer_address: orderType === 'delivery' ? customerAddress.trim() || null : null,
+      discount_type: discountType === 'none' ? null : discountType,
+      discount_value: discountType === 'none' ? 0 : parseNum(discountValue),
+      notes: orderNotes.trim() || null,
+      items: cart.map((i) => ({
+        product_id: i.product.id,
+        quantity: i.quantity,
+        variant_id: i.variant?.id ?? null,
+        notes: i.notes || null,
+        extras: i.extras.map((e) => ({ extra_id: e.extra.id, quantity: e.quantity }))
+      }))
+    }
+    const options = {
+      payment_method: send ? payMethod : null,
+      paid_amount: send ? paidValue : 0,
+      send_to_kitchen: send
+    }
     try {
-      const payload = {
-        order_type: orderType,
-        table_id: orderType === 'dine_in' ? tableId : null,
-        customer_name: customerName.trim() || null,
-        customer_phone: customerPhone.trim() || null,
-        customer_address: orderType === 'delivery' ? customerAddress.trim() || null : null,
-        discount_type: discountType === 'none' ? null : discountType,
-        discount_value: discountType === 'none' ? 0 : parseNum(discountValue),
-        notes: orderNotes.trim() || null,
-        items: cart.map((i) => ({
-          product_id: i.product.id,
-          quantity: i.quantity,
-          variant_id: i.variant?.id ?? null,
-          notes: i.notes || null,
-          extras: i.extras.map((e) => ({ extra_id: e.extra.id, quantity: e.quantity }))
-        }))
-      }
-      const options = {
-        payment_method: send ? payMethod : null,
-        paid_amount: send ? paidValue : 0,
-        send_to_kitchen: send
-      }
       const { data, error } = await db.rpc('submit_order', { p_payload: payload, p_options: options })
       if (error) throw error
       const created = data as Order
@@ -273,6 +278,48 @@ export default function PosPage(): JSX.Element {
       reset()
       void tables.reload()
     } catch (err) {
+      // No connection: the sale is kept on the device, printed locally and
+      // replayed by the outbox when the network returns.
+      if (isNetworkError(err) || !isOnline()) {
+        try {
+          const saved = await saveOfflineOrder({
+            payload,
+            options,
+            cart,
+            totals: { subtotal, discount: totals.discount, tax: totals.tax, total: totals.total },
+            discountType,
+            discountValue: parseNum(discountValue),
+            taxRate: settings.tax?.rate ?? 0,
+            orderType,
+            table: (tables.data ?? []).find((tb) => tb.id === tableId) ?? null,
+            customerName,
+            customerPhone,
+            customerAddress,
+            notes: orderNotes,
+            payMethod,
+            paidValue,
+            send,
+            shiftId,
+            profile
+          })
+          toast.success(t('pos.offlineSaved', { n: saved.localNumber }))
+          if (send && settings.printing?.printer) {
+            try {
+              const local = { order: saved.order, items: saved.items, payments: saved.payments, settings }
+              await printThermalReceipt(local)
+              await printKitchenTicket(local)
+            } catch (printErr) {
+              console.error('[pos] offline print failed', printErr)
+              toast.error(t('pos.printFailed'))
+            }
+          }
+          reset()
+          void tables.reload()
+        } catch (queueErr) {
+          toast.error(humanError(queueErr))
+        }
+        return
+      }
       toast.error(humanError(err))
     } finally {
       setBusy(false)

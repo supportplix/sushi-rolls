@@ -195,6 +195,8 @@ export interface Order {
   created_at: string
   updated_at: string
   completed_at: string | null
+  /** True for an order created offline that has not reached the server yet. */
+  local_pending?: boolean
   order_items?: OrderItem[]
   payments?: Payment[]
   restaurant_tables?: Pick<RTable, 'number' | 'zone'>

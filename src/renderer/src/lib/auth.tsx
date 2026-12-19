@@ -10,10 +10,20 @@ import {
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AppConfig } from '@shared/ipc'
 import { api } from './ipc'
-import { buildClient, usernameToEmail } from './supabase'
+import { AUTH_STORAGE_KEY, buildClient, usernameToEmail } from './supabase'
+import { resetNetworkState } from './offlineClient'
 import { effectivePermissions } from './perms'
 import type { AppSettings, Profile } from './types'
 import { t } from '@/i18n'
+import {
+  cacheAuthSnapshot,
+  clearAuthSnapshot,
+  isNetworkError,
+  isOnline,
+  readAuthSnapshot,
+  subscribeOnline,
+  withTimeout
+} from './offline'
 
 export type AuthPhase = 'booting' | 'connect' | 'schema' | 'setup' | 'login' | 'app'
 
@@ -30,6 +40,7 @@ interface AuthContextValue {
   signOut: () => Promise<void>
   saveConfig: (config: AppConfig) => Promise<{ ok: boolean; error?: string }>
   retryBoot: () => Promise<void>
+  showConnect: () => void
   completeSetup: () => Promise<boolean>
   refreshProfile: () => Promise<boolean>
   refreshSettings: () => Promise<void>
@@ -37,8 +48,35 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
+/**
+ * The kitchen display is a passive screen: nobody touches it for hours, so the
+ * idle timeout must not sign it out in the middle of service.
+ */
+const IS_KDS_WINDOW = typeof window !== 'undefined' && window.location.hash.startsWith('#/kds')
+
+/**
+ * User id of the persisted Supabase session, even if the token has expired.
+ * The offline snapshot is only trusted when it belongs to this same user.
+ */
+function storedSessionUserId(): string | null {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as {
+      access_token?: string
+      refresh_token?: string
+      user?: { id?: string }
+    }
+    if (!(parsed.access_token || parsed.refresh_token)) return null
+    return parsed.user?.id ?? null
+  } catch {
+    return null
+  }
+}
+
 async function fetchSettings(c: SupabaseClient): Promise<AppSettings> {
-  const { data } = await c.from('settings').select('key, value')
+  const { data, error } = await c.from('settings').select('key, value')
+  if (error) throw error
   const map: AppSettings = {}
   for (const row of data ?? []) {
     ;(map as Record<string, unknown>)[row.key] = row.value
@@ -54,36 +92,73 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   const [perms, setPerms] = useState<Set<string>>(() => new Set())
   const [settings, setSettings] = useState<AppSettings>({})
   const clientRef = useRef<SupabaseClient | null>(null)
+  const profileRef = useRef<Profile | null>(null)
   const bootGen = useRef(0)
+  const explicitSignOut = useRef(false)
+
+  // The offline wrapper reads the current user id synchronously (cache keys,
+  // outbox entries), so the ref is updated at the same moment as the state.
+  const applyProfile = useCallback((next: Profile | null): void => {
+    profileRef.current = next
+    setProfile(next)
+  }, [])
 
   const loadProfile = useCallback(async (c: SupabaseClient, uid: string): Promise<boolean> => {
-    const { data: prof, error: profError } = await c.from('profiles').select('*').eq('id', uid).maybeSingle()
-    if (profError) throw profError
-    if (!prof) return false
-    if (!(prof as Profile).is_active) {
-      await c.auth.signOut()
-      setProfile(null)
-      setPerms(new Set())
-      return false
-    }
-    const { data: overrides, error: permError } = await c
-      .from('user_permissions')
-      .select('permission, allowed')
-      .eq('user_id', uid)
-    if (permError) throw permError
-    setProfile(prof as Profile)
-    setPerms(
-      effectivePermissions(
+    try {
+      const { data: prof, error: profError } = await c
+        .from('profiles')
+        .select('*')
+        .eq('id', uid)
+        .maybeSingle()
+      if (profError) throw profError
+      if (!prof) return false
+      if (!(prof as Profile).is_active) {
+        await c.auth.signOut().catch(() => undefined)
+        applyProfile(null)
+        setPerms(new Set())
+        await clearAuthSnapshot()
+        return false
+      }
+      const { data: overrides, error: permError } = await c
+        .from('user_permissions')
+        .select('permission, allowed')
+        .eq('user_id', uid)
+      if (permError) throw permError
+      const nextPerms = effectivePermissions(
         (prof as Profile).role,
         (overrides ?? []) as { permission: string; allowed: boolean }[]
       )
-    )
-    setSettings(await fetchSettings(c))
-    return true
-  }, [])
+      let nextSettings: AppSettings = {}
+      try {
+        nextSettings = await fetchSettings(c)
+      } catch {
+        // Offline without a cached settings query: keep the last snapshot so
+        // tax and printer configuration do not silently reset to defaults.
+        nextSettings = (await readAuthSnapshot())?.settings ?? {}
+      }
+      applyProfile(prof as Profile)
+      setPerms(nextPerms)
+      setSettings(nextSettings)
+      void cacheAuthSnapshot({ profile: prof as Profile, perms: [...nextPerms], settings: nextSettings })
+      return true
+    } catch (err) {
+      if (!isNetworkError(err)) throw err
+      const cached = await readAuthSnapshot()
+      if (cached && cached.profile.id === uid) {
+        applyProfile(cached.profile)
+        setPerms(new Set(cached.perms))
+        setSettings(cached.settings)
+        return true
+      }
+      throw err
+    }
+  }, [applyProfile])
 
   const boot = useCallback(async (): Promise<void> => {
     const gen = ++bootGen.current
+    // A manual retry should not be held back by the offline cooldown of a
+    // previous failed request.
+    resetNetworkState()
     setPhase('booting')
     setConnectionError(null)
 
@@ -96,9 +171,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     if (!cfg || !cfg.supabaseUrl || !cfg.supabaseAnonKey) {
       const envUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
       const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
-      if (envUrl && envKey) {
-        cfg = { supabaseUrl: envUrl, supabaseAnonKey: envKey }
-      }
+      if (envUrl && envKey) cfg = { supabaseUrl: envUrl, supabaseAnonKey: envKey }
     }
     if (gen !== bootGen.current) return
 
@@ -108,25 +181,60 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       return
     }
     setConfig(cfg)
-    const c = buildClient(cfg.supabaseUrl, cfg.supabaseAnonKey)
+    const c = buildClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+      userId: () => profileRef.current?.id ?? null
+    })
     clientRef.current = c
 
+    // Never send a configured terminal back to the connection screen just
+    // because the internet is down: resume the cached session, or at worst the
+    // login screen (which keeps the saved URL/key).
+    const resumeFromCache = async (): Promise<boolean> => {
+      const cached = await readAuthSnapshot()
+      const sessionUser = storedSessionUserId()
+      const restored = !!cached && !!sessionUser && cached.profile.id === sessionUser
+      if (gen !== bootGen.current) return restored
+      if (restored && cached) {
+        applyProfile(cached.profile)
+        setPerms(new Set(cached.perms))
+        setSettings(cached.settings)
+      } else {
+        applyProfile(null)
+      }
+      setPhase(restored ? 'app' : 'login')
+      return restored
+    }
+
+    if (!isOnline()) {
+      await resumeFromCache()
+      return
+    }
+
     try {
-      const { data, error } = await c.rpc('instance_status')
+      const probe = await withTimeout(Promise.resolve(c.rpc('instance_status')), 8_000)
       if (gen !== bootGen.current) return
-      if (error) {
+      if (probe.error) {
+        const err = probe.error as { code?: string; message?: string; status?: number }
         const missing =
-          (error as { code?: string }).code === 'PGRST202' ||
-          /could not find the function|does not exist/i.test(error.message)
+          err.code === 'PGRST202' ||
+          /could not find the function|does not exist/i.test(err.message ?? '')
         if (missing) {
           setPhase('schema')
-        } else {
-          setConnectionError(error.message)
-          setPhase('connect')
+          return
         }
+        // A paused/unreachable project is treated like being offline and
+        // resumes from cache. A credential-level error (bad URL/key) goes to
+        // the login screen with the error and an explicit way back to the
+        // connection settings.
+        if (isNetworkError(probe.error)) {
+          await resumeFromCache()
+          return
+        }
+        setConnectionError(err.message ?? String(probe.error))
+        setPhase('login')
         return
       }
-      const status = data as { has_users: boolean }
+      const status = probe.data as { has_users?: boolean }
       const { data: sess } = await c.auth.getSession()
       if (gen !== bootGen.current) return
 
@@ -135,14 +243,18 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
         if (gen !== bootGen.current) return
         setPhase(ok ? 'app' : 'setup')
       } else {
-        setPhase(status.has_users ? 'login' : 'setup')
+        setPhase(status?.has_users ? 'login' : 'setup')
       }
     } catch (err) {
       if (gen !== bootGen.current) return
-      setConnectionError(String(err))
-      setPhase('connect')
+      if (isNetworkError(err)) {
+        await resumeFromCache()
+        return
+      }
+      setConnectionError(String((err as Error)?.message ?? err))
+      await resumeFromCache()
     }
-  }, [loadProfile])
+  }, [applyProfile, loadProfile])
 
   useEffect(() => {
     void boot()
@@ -153,19 +265,25 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     const c = clientRef.current
     if (!c) return
     const { data: sub } = c.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT') {
-        setProfile(null)
-        setPerms(new Set())
-        setPhase((p) => (p === 'connect' || p === 'schema' || p === 'booting' ? p : 'login'))
-      }
+      if (event !== 'SIGNED_OUT') return
+      if (explicitSignOut.current) return
+      // A dropped connection (or a failed refresh while it is down) must not
+      // end a cashier's session mid-shift; the cached profile keeps the POS
+      // usable and the next boot/login revalidates once the network is back.
+      if (!isOnline()) return
+      void clearAuthSnapshot()
+      applyProfile(null)
+      setPerms(new Set())
+      setPhase((p) => (p === 'connect' || p === 'schema' || p === 'booting' ? p : 'login'))
     })
     return () => sub.subscription.unsubscribe()
-  }, [config?.supabaseUrl, config?.supabaseAnonKey])
+  }, [applyProfile, config?.supabaseUrl, config?.supabaseAnonKey])
 
   const signIn = useCallback(
     async (username: string, password: string): Promise<{ ok: boolean; error?: string }> => {
       const c = clientRef.current
       if (!c) return { ok: false, error: t('common.notConnected') }
+      if (!isOnline()) return { ok: false, error: t('common.offline') }
       const name = username.trim().toLowerCase()
       const logLogin = (success: boolean): void => {
         // Auditing must never break or hang the login itself.
@@ -201,12 +319,25 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   )
 
   const signOut = useCallback(async (): Promise<void> => {
-    const c = clientRef.current
-    if (c) await c.auth.signOut()
-    setProfile(null)
-    setPerms(new Set())
-    setPhase('login')
-  }, [])
+    explicitSignOut.current = true
+    try {
+      const c = clientRef.current
+      if (c) {
+        try {
+          await c.auth.signOut()
+        } catch {
+          // No network: still drop the local session so the terminal locks.
+          await c.auth.signOut({ scope: 'local' }).catch(() => undefined)
+        }
+      }
+      await clearAuthSnapshot()
+      applyProfile(null)
+      setPerms(new Set())
+      setPhase('login')
+    } finally {
+      explicitSignOut.current = false
+    }
+  }, [applyProfile])
 
   const saveConfig = useCallback(
     async (next: AppConfig): Promise<{ ok: boolean; error?: string }> => {
@@ -218,6 +349,8 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     },
     [boot]
   )
+
+  const showConnect = useCallback((): void => setPhase('connect'), [])
 
   const completeSetup = useCallback(async (): Promise<boolean> => {
     const c = clientRef.current
@@ -248,13 +381,27 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   const refreshSettings = useCallback(async (): Promise<void> => {
     const c = clientRef.current
     if (!c) return
-    setSettings(await fetchSettings(c))
+    try {
+      setSettings(await fetchSettings(c))
+    } catch {
+      // Offline: keep the settings already on screen.
+    }
   }, [])
+
+  // Coming back online revalidates the session and pulls fresh settings.
+  useEffect(() => {
+    if (phase !== 'app') return
+    return subscribeOnline(() => {
+      if (!isOnline()) return
+      void refreshProfile()
+      void refreshSettings()
+    })
+  }, [phase, refreshProfile, refreshSettings])
 
   const can = useCallback((permission: string) => perms.has(permission), [perms])
 
   useEffect(() => {
-    if (phase !== 'app') return
+    if (phase !== 'app' || IS_KDS_WINDOW) return
     const c = clientRef.current
     if (!c) return
     let last = Date.now()
@@ -263,12 +410,12 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     }
     const events = ['mousedown', 'keydown', 'touchstart', 'wheel']
     events.forEach((e) => window.addEventListener(e, bump, { passive: true }))
-    // Security default: 60 minutes of idle time. Operators can still raise it
-    // from Settings, but an 8-hour default is far too long for a POS terminal.
-    const minutes = settings.session?.timeout_minutes ?? 60
+    // A full shift is the default; operators can lower it from Settings. The
+    // check never signs anyone out while the connection is down, otherwise a
+    // network outage would look like an idle timeout.
+    const minutes = settings.session?.timeout_minutes ?? 480
     const timer = setInterval(() => {
-      // Also detects a failed token refresh: getSession() has no session once
-      // the refresh token expires or is revoked server-side.
+      if (!isOnline()) return
       void c.auth.getSession().then(
         ({ data }) => {
           if (!data.session || Date.now() - last > minutes * 60_000) void signOut()
@@ -295,6 +442,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     signOut,
     saveConfig,
     retryBoot: boot,
+    showConnect,
     completeSetup,
     refreshProfile,
     refreshSettings
@@ -314,4 +462,3 @@ export function useDb(): SupabaseClient {
   if (!client) throw new Error('SUPABASE_NOT_READY')
   return client
 }
-

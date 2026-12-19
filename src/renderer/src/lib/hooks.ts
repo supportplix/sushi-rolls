@@ -27,7 +27,14 @@ export function useAsync<T>(
 
   useEffect(() => {
     void run()
+    // Coming back online re-runs every mounted query, so screens that were
+    // showing cached data pull the real rows as soon as the link is back.
+    const onOnline = (): void => {
+      void run()
+    }
+    if (typeof window !== 'undefined') window.addEventListener('online', onOnline)
     return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('online', onOnline)
       gen.current++
     }
   }, [run])
@@ -50,7 +57,18 @@ export function useRealtimeRefresh(tables: string[], onChange: () => void): void
         timer = setTimeout(() => cb.current(), 350)
       })
     }
-    channel.subscribe()
+    let joined = false
+    channel.subscribe((status) => {
+      // Realtime reconnects after an outage; refresh then so screens catch up
+      // on everything that changed while disconnected. The first join is
+      // skipped: the page just loaded its data.
+      if (status !== 'SUBSCRIBED') return
+      if (!joined) {
+        joined = true
+        return
+      }
+      cb.current()
+    })
     return () => {
       if (timer) clearTimeout(timer)
       void client.removeChannel(channel)

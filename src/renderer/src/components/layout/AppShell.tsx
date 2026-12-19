@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   Activity,
@@ -29,12 +29,15 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { useAuth, useDb } from '@/lib/auth'
+import { QUEUED_EVENT, isOnline, onOutboxChange, outboxList, outboxUpdate } from '@/lib/offline'
+import { rawClient, replayOutbox } from '@/lib/offlineClient'
 import { api } from '@/lib/ipc'
 import { t } from '@/i18n'
 import { labelOf, ROLES } from '@/lib/constants'
 import { initials } from '@/lib/format'
 import { logoDataUrl } from '@/lib/logo'
-import { SHIFT_EVENT } from '@/lib/shift'
+import { SHIFT_EVENT, readOpenShift, rememberOpenShift } from '@/lib/shift'
+import { useToast } from '@/components/ui/toast'
 import { AuroraField } from './AuroraField'
 import { UpdateBanner } from './UpdateBanner'
 
@@ -120,13 +123,23 @@ function useShiftState(): { open: boolean; since: string | null; loading: boolea
     if (!profile) return
     let alive = true
     const load = async (): Promise<void> => {
-      const { data } = await db
+      const { data, error } = await db
         .from('cash_shifts')
-        .select('opened_at')
+        .select('id, opened_at')
         .eq('user_id', profile.id)
         .eq('status', 'open')
         .maybeSingle()
-      if (alive) setState({ open: !!data, since: data?.opened_at ?? null, loading: false })
+      // A real answer updates the remembered shift; a failed request (offline,
+      // no cache) keeps the last known one instead of pretending it closed.
+      if (!error) rememberOpenShift(data?.id ? { id: data.id, opened_at: data.opened_at } : null)
+      const fallback = !data && error ? readOpenShift() : null
+      if (alive) {
+        setState({
+          open: !!(data ?? fallback),
+          since: data?.opened_at ?? fallback?.opened_at ?? null,
+          loading: false
+        })
+      }
     }
     void load()
     window.addEventListener(SHIFT_EVENT, load)
@@ -143,11 +156,80 @@ function useShiftState(): { open: boolean; since: string | null; loading: boolea
 
 export function AppShell(): JSX.Element {
   const { profile, can, signOut } = useAuth()
+  const db = useDb()
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sushi.sidebar') === '1')
   const [logo, setLogo] = useState('')
   const [online, setOnline] = useState(navigator.onLine)
+  const [pendingWrites, setPendingWrites] = useState(0)
+  const [failedWrites, setFailedWrites] = useState(0)
+  const [syncing, setSyncing] = useState(false)
+  const [syncTick, setSyncTick] = useState(0)
+  const toast = useToast()
+  // useToast returns a fresh object per render; the sync loop below must not
+  // restart every time the shell re-renders.
+  const toastRef = useRef(toast)
+  toastRef.current = toast
   const shift = useShiftState()
   const location = useLocation()
+
+  // Queued writes survive restarts, so the badge is fed from the outbox itself
+  // rather than from in-memory state.
+  useEffect(() => {
+    let alive = true
+    const refresh = async (): Promise<void> => {
+      const ops = await outboxList()
+      if (!alive) return
+      setPendingWrites(ops.filter((op) => op.status === 'pending').length)
+      setFailedWrites(ops.filter((op) => op.status === 'failed').length)
+    }
+    void refresh()
+    const unsubscribe = onOutboxChange(() => void refresh())
+    const timer = setInterval(() => void refresh(), 30_000)
+    return () => {
+      alive = false
+      unsubscribe()
+      clearInterval(timer)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!profile) return
+    let running = false
+    const run = async (): Promise<void> => {
+      if (running || !isOnline()) return
+      const ops = await outboxList()
+      if (!ops.some((op) => op.status === 'pending')) return
+      running = true
+      setSyncing(true)
+      try {
+        // Replay on the raw client: going through the offline wrapper could
+        // queue an operation twice if the link drops mid-replay.
+        const summary = await replayOutbox(rawClient(db), profile.id)
+        if (summary.synced > 0) toastRef.current.success(t('sync.done', { n: summary.synced }))
+      } finally {
+        running = false
+        setSyncing(false)
+      }
+    }
+    void run()
+    window.addEventListener('online', run)
+    const timer = setInterval(() => void run(), 60_000)
+    return () => {
+      window.removeEventListener('online', run)
+      clearInterval(timer)
+    }
+  }, [db, profile, syncTick])
+
+  // Entries that exhausted their retries stay visible and can be retried by
+  // hand instead of rotting silently in the outbox.
+  const retryFailedWrites = async (): Promise<void> => {
+    for (const op of await outboxList()) {
+      if (op.status === 'failed') {
+        await outboxUpdate({ ...op, status: 'pending', attempts: 0, lastError: null })
+      }
+    }
+    setSyncTick((value) => value + 1)
+  }
 
   useEffect(() => {
     void logoDataUrl().then(setLogo)
@@ -164,6 +246,12 @@ export function AppShell(): JSX.Element {
   useEffect(() => {
     localStorage.setItem('sushi.sidebar', collapsed ? '1' : '0')
   }, [collapsed])
+
+  useEffect(() => {
+    const onQueued = (): void => toastRef.current.info(t('sync.queued'))
+    window.addEventListener(QUEUED_EVENT, onQueued)
+    return () => window.removeEventListener(QUEUED_EVENT, onQueued)
+  }, [])
 
   const visibleGroups = GROUPS.map((g) => ({
     ...g,
@@ -291,10 +379,25 @@ export function AppShell(): JSX.Element {
               <span className="text-txt-dim">
                 {!online ? t('common.offline') : shift.open ? t('shift.open') : t('shift.none')}
               </span>
+              {pendingWrites > 0 && (
+                <span className="font-bold text-brand-gold">
+                  · {syncing ? t('sync.syncing') : t('sync.pending', { n: pendingWrites })}
+                </span>
+              )}
+              {failedWrites > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void retryFailedWrites()}
+                  className="font-bold text-brand-redSoft underline"
+                >
+                  · {t('sync.failed', { n: failedWrites })}
+                </button>
+              )}
             </div>
             <div className="hidden items-center gap-1.5 text-[11px] text-txt-faint md:flex">
               {online ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
               {new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+                timeZone: 'Africa/Cairo',
                 weekday: 'long',
                 day: '2-digit',
                 month: 'long'

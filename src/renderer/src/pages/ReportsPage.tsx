@@ -18,7 +18,7 @@ import {
 } from 'recharts'
 import { useDb } from '@/lib/auth'
 import { useAsync } from '@/lib/hooks'
-import { fmtDate, money, num, startOfMonth, toISODate } from '@/lib/format'
+import { addDays, fmtDate, money, num, startOfMonth, toISODate, zonedDateFromISO } from '@/lib/format'
 import { t } from '@/i18n'
 import { ORDER_TYPES, PAYMENT_METHODS, labelOf } from '@/lib/constants'
 import { cn } from '@/lib/cn'
@@ -75,13 +75,14 @@ export default function ReportsPage(): JSX.Element {
   const [from, setFrom] = useState(toISODate(startOfMonth()))
   const [to, setTo] = useState(toISODate(new Date()))
 
-  const range = useMemo(
-    () => ({
-      fromISO: new Date(`${from}T00:00:00`).toISOString(),
-      toISO: new Date(`${to}T23:59:59`).toISOString()
-    }),
-    [from, to]
-  )
+  const range = useMemo(() => {
+    // The picked dates are Cairo calendar days, matching invoice days and the
+    // server-side reports; building them with the PC's local timezone would
+    // shift every report by the offset difference.
+    const start = zonedDateFromISO(from)
+    const end = new Date(addDays(zonedDateFromISO(to), 1).getTime() - 1)
+    return { fromISO: start.toISOString(), toISO: end.toISOString() }
+  }, [from, to])
 
   const report = useAsync(async (): Promise<ReportData> => {
     if (tab === 'sales') {

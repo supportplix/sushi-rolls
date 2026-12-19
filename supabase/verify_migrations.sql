@@ -90,6 +90,16 @@ with expected(label, present) as (
     select 1 from pg_proc p where p.oid = to_regprocedure('public.zkteco_reserve_device_user(uuid)')
       and pg_get_functiondef(p.oid) like '%coalesce(max(reserved_id), 0)%'
   )
+  -- 20261219090000 offline order replay
+  union all select '20261219090000: orders.client_ref column', exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'orders' and column_name = 'client_ref'
+  )
+  union all select '20261219090000: submit_order keeps sale time and ref', exists (
+    select 1 from pg_proc p where p.oid = to_regprocedure('public.submit_order(jsonb,jsonb)')
+      and pg_get_functiondef(p.oid) like '%client_ref%'
+      and pg_get_functiondef(p.oid) like '%client_created_at%'
+  )
 )
 select label, case when present then 'OK' else 'MISSING' end as status
 from expected

@@ -409,6 +409,17 @@ export async function buildThermalReceiptHtml(data: ReceiptData): Promise<string
       break-inside: avoid;
       page-break-inside: avoid;
     }
+    .pending {
+      border: 1.5px dashed #B45309;
+      color: #B45309;
+      text-align: center;
+      font-weight: 900;
+      padding: 1.5mm;
+      margin: 2mm 0;
+      letter-spacing: 1px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
     tr, .meta, .head, .order-no, .order-note, .foot, .totals, .grand-total {
       break-inside: avoid;
       page-break-inside: avoid;
@@ -444,6 +455,7 @@ export async function buildThermalReceiptHtml(data: ReceiptData): Promise<string
   </style></head><body>
     <div class="head">${headHtml(settings, logo)}</div>
     <div class="order-no"><bdi dir="ltr">#${orderNo(order)}</bdi><small>${t('receipt.number')}</small></div>
+    ${order.local_pending ? `<div class="pending">${t('receipt.pending')}</div>` : ''}
     ${order.status === 'cancelled' ? `<div class="void">${t('receipt.void')}</div>` : ''}
     ${metaRow(t('receipt.date'), dateValue)}
     ${metaRow(t('receipt.type'), `${esc(labelOf(ORDER_TYPES, order.order_type, 'ar'))}${order.restaurant_tables?.number ? ` · ${t('receipt.table')} ${esc(order.restaurant_tables.number)}` : ''}`)}
@@ -498,7 +510,7 @@ export async function buildKitchenTicketHtml(data: ReceiptData): Promise<string>
   </style></head><body>
     <div class="tag"><span>${t('receipt.kitchen')}</span><span>${fmtTime(order.created_at)}</span></div>
     <div class="no">#${orderNo(order)}</div>
-    <div class="sub">${esc(labelOf(ORDER_TYPES, order.order_type, 'ar'))}${order.restaurant_tables?.number ? ` · ${t('kds.table')} ${esc(order.restaurant_tables.number)}` : ''} · ${fmtDate(order.created_at)}</div>
+    <div class="sub">${esc(labelOf(ORDER_TYPES, order.order_type, 'ar'))}${order.restaurant_tables?.number ? ` · ${t('kds.table')} ${esc(order.restaurant_tables.number)}` : ''} · ${fmtDate(order.created_at)}${order.local_pending ? ` · ${t('receipt.pending')}` : ''}</div>
     ${rows}
     ${order.notes ? `<div class="ordernote">${t('receipt.note')}: ${esc(order.notes)}</div>` : ''}
   </body></html>`

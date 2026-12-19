@@ -12,6 +12,7 @@ export const ar = {
   'login.disabled': 'هذا الحساب موقوف — راجع مدير النظام',
   'login.noProfile': 'لا يوجد ملف مستخدم لهذا الحساب',
   'login.inactive': 'الحساب غير نشط',
+  'login.connectionSettings': 'إعدادات الاتصال',
 
   'setup.title': 'إعداد أول مدير',
   'setup.subtitle': 'حساب واحد كامل الصلاحيات لبدء التشغيل',
@@ -157,6 +158,11 @@ export const ar = {
   'shift.none': 'لا توجد وردية',
   'shift.openIt': 'افتح وردية',
   'shift.needOpen': 'افتح وردية عشان المدفوعات النقدية تتسجل في الخزنة',
+  'sync.pending': '{n} عملية في انتظار المزامنة',
+  'sync.syncing': 'جاري المزامنة…',
+  'sync.done': 'تمت مزامنة {n} عملية معلقة',
+  'sync.queued': 'لا يوجد اتصال — تم الحفظ محلياً وسيتم التنفيذ عند عودة الإنترنت',
+  'sync.failed': '{n} عملية فشلت — اضغط للمحاولة من جديد',
 
   'dashboard.title': 'نظرة عامة',
   'dashboard.subtitle': 'كل الأرقام من قاعدة البيانات مباشرة',
@@ -200,6 +206,7 @@ export const ar = {
   'pos.change': 'الباقي',
   'pos.sendKitchen': 'إرسال للمطبخ',
   'pos.success': 'تم إنشاء الأوردر بنجاح',
+  'pos.offlineSaved': 'تم حفظ الأوردر محلياً (#{n}) وسيتزامن تلقائياً عند عودة الإنترنت',
   'pos.invalidPaid': 'المبلغ المدفوع غير صالح — لازم يكون بين صفر والمتبقي',
   'pos.printFailed': 'تم إنشاء الأوردر لكن الطباعة فشلت — راجع الطابعة',
   'pos.draftSaved': 'تم حفظ المسودة',
@@ -621,6 +628,7 @@ export const ar = {
 
   'receipt.invoice': 'فاتورة',
   'receipt.number': 'أوردر رقم',
+  'receipt.pending': 'معلق — لم يتزامن بعد',
   'receipt.date': 'التاريخ',
   'receipt.type': 'النوع',
   'receipt.table': 'الترابيزة',
@@ -660,6 +668,7 @@ export const ar = {
   'roles.inventory_manager': 'مسؤول مخزن',
   'roles.accountant': 'محاسب',
 
+  'error.OFFLINE': 'لا يوجد اتصال بالإنترنت',
   'error.PERMISSION_DENIED': 'ليست لديك صلاحية لهذه العملية',
   'error.NO_OPEN_SHIFT': 'افتح وردية أولاً',
   'error.SHIFT_ALREADY_OPEN': 'فيه وردية مفتوحة بالفعل',

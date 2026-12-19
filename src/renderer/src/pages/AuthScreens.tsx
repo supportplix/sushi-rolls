@@ -4,6 +4,7 @@ import { Eye, EyeOff, Loader2, LockKeyhole, PlugZap } from 'lucide-react'
 import logo from '@/assets/logo-ui.png'
 import { useAuth } from '@/lib/auth'
 import { humanError } from '@/lib/errors'
+import { isNetworkError } from '@/lib/offline'
 import { t } from '@/i18n'
 import { cn } from '@/lib/cn'
 import { Button, Field } from '@/components/ui/primitives'
@@ -91,7 +92,15 @@ export function Connect(): JSX.Element {
         const missingSchema =
           (rpcError as { code?: string }).code === 'PGRST202' ||
           /could not find the function|does not exist/i.test(rpcError.message)
-        setError(missingSchema ? t('connect.schemaHint') : t('connect.bad'))
+        // A dead connection is not a wrong URL/key: say so instead of sending
+        // the user hunting for a typo that isn't there.
+        setError(
+          missingSchema
+            ? t('connect.schemaHint')
+            : isNetworkError(rpcError)
+              ? t('common.offline')
+              : t('connect.bad')
+        )
         return
       }
       const res = await saveConfig({
@@ -205,7 +214,7 @@ export function SchemaGuide(): JSX.Element {
 }
 
 export function Login(): JSX.Element {
-  const { signIn } = useAuth()
+  const { signIn, connectionError, showConnect } = useAuth()
   const remembered = localStorage.getItem('sushi.user') ?? ''
   const [username, setUsername] = useState(remembered)
   const [password, setPassword] = useState('')
@@ -243,6 +252,19 @@ export function Login(): JSX.Element {
           {error && (
             <p className="mt-3 rounded-lg border border-brand-red/30 bg-brand-red/10 px-3 py-2 text-[11px] font-semibold text-brand-redSoft">
               {error}
+            </p>
+          )}
+          {connectionError && (
+            <div className="mt-3 rounded-lg border border-brand-red/30 bg-brand-red/10 px-3 py-2 text-[11px] font-semibold leading-relaxed text-brand-redSoft">
+              <p>{connectionError}</p>
+              <button type="button" onClick={showConnect} className="mt-1 font-bold underline">
+                {t('login.connectionSettings')}
+              </button>
+            </div>
+          )}
+          {!navigator.onLine && (
+            <p className="mt-3 rounded-lg border border-brand-gold/30 bg-brand-gold/10 px-3 py-2 text-[11px] font-semibold text-brand-gold">
+              {t('common.offline')}
             </p>
           )}
           <form onSubmit={submit} className="mt-5 space-y-4">

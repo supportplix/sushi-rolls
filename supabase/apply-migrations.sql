@@ -42,3 +42,4 @@
 \i supabase/migrations/20261129120000_device_user_id_from_one.sql
 \i supabase/migrations/20261130120000_daily_order_number.sql
 \i supabase/migrations/20261130140000_restore_daily_numbers.sql
+\i supabase/migrations/20261219090000_offline_order_replay.sql
