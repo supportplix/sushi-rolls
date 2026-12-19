@@ -1,17 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  BUSINESS_TIME_ZONE,
   fmtDate,
   fmtDateTime,
   fmtTime,
   type Lang
 } from '../src/renderer/src/lib/format'
 
+// The app always renders Cairo wall-clock time (see BUSINESS_TIME_ZONE); the
+// reference formatter must use the same zone or this test depends on where the
+// machine/CI runner happens to be.
 const DATE_OPTIONS: Intl.DateTimeFormatOptions = {
+  timeZone: BUSINESS_TIME_ZONE,
   day: '2-digit',
   month: '2-digit',
   year: 'numeric'
 }
 const TIME_OPTIONS: Intl.DateTimeFormatOptions = {
+  timeZone: BUSINESS_TIME_ZONE,
   hour: '2-digit',
   minute: '2-digit',
   hour12: true
